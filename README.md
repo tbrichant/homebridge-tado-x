@@ -218,3 +218,4 @@ Endpoints were found by observing the tado web app and by reading the open sourc
 ## License
 
 MIT, see [LICENSE](LICENSE). Not affiliated with tado GmbH. "tado" is a trademark of its owner.
+# homebridge-tado-x
