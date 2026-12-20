@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.18.1
+
+- When `homeId` is empty, an unexpected error while finding the tado home is now caught and logged ("Start failed: …"), like the other start errors, instead of being left as an unhandled promise rejection.
+- Releases are now also published to npm from GitHub Actions, with trusted publishing (no stored token) and provenance.
+
 ## 0.18.0
 
 Security release, following three audits of 0.17.0, and rename.

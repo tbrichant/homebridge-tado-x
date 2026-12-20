@@ -942,3 +942,16 @@ test('a read that cannot reach tado logs a clear message, keeps the token and sh
   assert.strictEqual(platform.refreshToken, 'refresh-2');
   assert.strictEqual(platform.services.dhwTemperature.value(C.StatusFault), 1);
 });
+
+test('an unexpected error while finding the home is logged, never left unhandled', async () => {
+  const { platform, state, launch } = makePlatform({ platform: 'TadoX', homeId: '' });
+  platform.findHomes = async () => { throw new Error('boom'); };
+  const unhandled = [];
+  const onUnhandled = (e) => unhandled.push(e);
+  process.on('unhandledRejection', onUnhandled);
+  launch();
+  await tick(20);
+  process.off('unhandledRejection', onUnhandled);
+  assert.strictEqual(unhandled.length, 0);
+  assert.ok(state.logs.some((l) => l.level === 'error' && l.msg.includes('Start failed: boom')));
+});

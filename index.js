@@ -441,7 +441,9 @@ class TadoXPlatform {
     if (this.homeId === '') {
       // No homeId: after the authorisation, a single tado home is used automatically; several are listed
       this.log.info('"homeId" is empty: your tado home will be found after the tado authorisation.');
-      api.on('didFinishLaunching', () => this.autoStart());
+      api.on('didFinishLaunching', () => {
+        this.autoStart().catch((e) => this.log.error(`Start failed: ${e.message}`));
+      });
       return;
     }
     if (!/^\d+$/.test(this.homeId)) {
@@ -484,7 +486,9 @@ class TadoXPlatform {
     } catch (e) {
       if (!this.authStopped && !this.tokenOkOnce && this.loginAttemptsLeft > 0) {
         this.log.warn(`Home lookup waiting for the tado authorisation (${e.message}).`);
-        setTimeout(() => this.autoStart(), LOGIN_RETRY_MS);
+        setTimeout(() => {
+          this.autoStart().catch((err) => this.log.error(`Start failed: ${err.message}`));
+        }, LOGIN_RETRY_MS);
         return undefined;
       }
       this.log.error(`Could not list your tado homes (${e.message}).`);

@@ -1,7 +1,7 @@
 {
   "name": "homebridge-tado-x",
   "displayName": "Tado X",
-  "version": "0.18.0",
+  "version": "0.18.1",
   "description": "Unofficial HomeKit sensors and controls for tado X devices: rooms (humidity, open windows, batteries, thermostats, boost) and the Heat Pump Optimizer X (hot water, heating), via the undocumented hops.tado.com API.",
   "main": "index.js",
   "license": "MIT",
