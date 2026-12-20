@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/tbrichant/homebridge-tado-x/main/docs/logo.png" alt="homebridge-tado-x logo" width="160">
+</p>
+
 # homebridge-tado-x
 
 HomeKit sensors and controls for **tado° X** devices (the tado X generation):
