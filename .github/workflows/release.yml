@@ -1,7 +1,9 @@
 name: Release
 
-# Creates the GitHub release of a version, with its notes taken from CHANGELOG.md.
+# On each version tag: creates the GitHub release (notes taken from CHANGELOG.md) and publishes
+# the package to npm with trusted publishing (OIDC, no stored token) and provenance.
 # Push a tag named after the version in package.json: git tag v0.18.0 && git push origin v0.18.0
+# Safe to re-run: an existing GitHub release or npm version is skipped, not recreated.
 
 on:
   push:
@@ -9,7 +11,8 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: write # create the GitHub release
+  id-token: write # prove the workflow's identity to npm (trusted publishing) and sign provenance
 
 jobs:
   release:
@@ -19,6 +22,9 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Update npm (trusted publishing needs 11.5.1 or later)
+        run: npm install -g npm@latest && npm --version
       - run: npm test
       - name: Check that the tag matches package.json
         run: |
@@ -38,4 +44,18 @@ jobs:
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "GitHub release $GITHUB_REF_NAME already exists, skipped."
+          else
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md
+          fi
+      - name: Publish to npm
+        run: |
+          NAME=$(node -p "require('./package.json').name")
+          VERSION=${GITHUB_REF_NAME#v}
+          if [ -n "$(npm view "$NAME@$VERSION" version 2>/dev/null)" ]; then
+            echo "$NAME@$VERSION is already on npm, skipped."
+          else
+            npm publish --provenance --access public
+          fi
