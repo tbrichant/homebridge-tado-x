@@ -6,12 +6,12 @@
   "footerDisplay": "See README.md and SECURITY.md.",
   "schema": {
     "type": "object",
+    "required": ["name"],
     "properties": {
       "name": {
         "title": "Plugin name",
         "type": "string",
-        "default": "Tado X",
-        "required": true
+        "default": "Tado X"
       },
       "homeId": {
         "title": "tado home ID",

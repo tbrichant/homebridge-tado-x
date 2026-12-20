@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.18.2
+
+Fixes for the Homebridge verification checks.
+
+- `config.schema.json`: the required `name` field is declared in a `required` array at the object level, as JSON Schema expects, instead of `"required": true` on the field.
+- `package.json`: the `supports-hap` keyword declares that the plugin exposes its accessories through HAP.
+- README: logo.
+
 ## 0.18.1
 
 - When `homeId` is empty, an unexpected error while finding the tado home is now caught and logged ("Start failed: …"), like the other start errors, instead of being left as an unhandled promise rejection.
