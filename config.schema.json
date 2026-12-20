@@ -1,0 +1,928 @@
+{
+  "pluginAlias": "TadoX",
+  "pluginType": "platform",
+  "singular": true,
+  "headerDisplay": "Unofficial plugin using the undocumented hops.tado.com API. Not affiliated with tado GmbH.\n\n**Read-only by default**: nothing can be changed from HomeKit until you enable a switch or a \"can be changed from HomeKit\" option.",
+  "footerDisplay": "See README.md and SECURITY.md.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "title": "Plugin name",
+        "type": "string",
+        "default": "Tado X",
+        "required": true
+      },
+      "homeId": {
+        "title": "tado home ID",
+        "type": "string",
+        "pattern": "^[0-9]+$",
+        "description": "Optional if your tado account has a single home: leave it empty and the plugin finds it. With several homes, the log lists them after the tado authorisation: copy the one you want here."
+      },
+      "language": {
+        "title": "Default names",
+        "type": "string",
+        "default": "en",
+        "oneOf": [
+          {
+            "title": "English",
+            "enum": [
+              "en"
+            ]
+          },
+          {
+            "title": "Français",
+            "enum": [
+              "fr"
+            ]
+          }
+        ]
+      },
+      "hotWater": {
+        "type": "object",
+        "properties": {
+          "heater": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "default": false
+              },
+              "name": {
+                "title": "Name in HomeKit",
+                "type": "string",
+                "placeholder": "Hot water"
+              },
+              "setpointWritable": {
+                "title": "Setpoint can be changed from HomeKit",
+                "type": "boolean",
+                "default": false,
+                "description": "Changes the setpoint in your tado hot water schedule."
+              },
+              "setpointEdit": {
+                "title": "Setpoint changed",
+                "type": "string",
+                "default": "current",
+                "oneOf": [
+                  {
+                    "title": "The one of the current block (normal or reduced)",
+                    "enum": [
+                      "current"
+                    ]
+                  },
+                  {
+                    "title": "Always the normal setpoint",
+                    "enum": [
+                      "target"
+                    ]
+                  }
+                ]
+              },
+              "minSetpoint": {
+                "title": "Minimum setpoint (°C)",
+                "type": "integer",
+                "default": 45,
+                "minimum": 45,
+                "maximum": 65,
+                "description": "45 °C minimum, cannot be lower: legionella bacteria multiply below that (see README)."
+              },
+              "powerWritable": {
+                "title": "On/off button can be used from HomeKit",
+                "type": "boolean",
+                "default": false,
+                "description": "OFF stops hot water production."
+              }
+            }
+          },
+          "temperature": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "default": false
+              },
+              "name": {
+                "title": "Name in HomeKit",
+                "type": "string",
+                "placeholder": "Hot water"
+              },
+              "separate": {
+                "type": "boolean",
+                "default": false
+              }
+            }
+          },
+          "setpoint": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "default": false
+              },
+              "name": {
+                "title": "Name in HomeKit",
+                "type": "string",
+                "placeholder": "Hot water setpoint"
+              },
+              "separate": {
+                "type": "boolean",
+                "default": false
+              }
+            }
+          },
+          "heating": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "default": false
+              },
+              "name": {
+                "title": "Name in HomeKit",
+                "type": "string",
+                "placeholder": "Hot water heating"
+              },
+              "separate": {
+                "type": "boolean",
+                "default": false
+              }
+            }
+          },
+          "tankFull": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "default": false
+              },
+              "name": {
+                "title": "Name in HomeKit",
+                "type": "string",
+                "placeholder": "Tank full"
+              },
+              "separate": {
+                "type": "boolean",
+                "default": false
+              }
+            }
+          },
+          "boostActive": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "default": false
+              },
+              "name": {
+                "title": "Name in HomeKit",
+                "type": "string",
+                "placeholder": "Hot water boost active"
+              },
+              "separate": {
+                "type": "boolean",
+                "default": false
+              }
+            }
+          },
+          "boost": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "default": false
+              },
+              "name": {
+                "title": "Name in HomeKit",
+                "type": "string",
+                "placeholder": "Hot water boost"
+              },
+              "separate": {
+                "type": "boolean",
+                "default": false
+              }
+            }
+          },
+          "power": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "default": false
+              },
+              "name": {
+                "title": "Name in HomeKit",
+                "type": "string",
+                "placeholder": "Hot water on"
+              },
+              "separate": {
+                "type": "boolean",
+                "default": false
+              }
+            }
+          }
+        }
+      },
+      "heating": {
+        "type": "object",
+        "properties": {
+          "heater": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "default": false
+              },
+              "name": {
+                "title": "Name in HomeKit",
+                "type": "string",
+                "placeholder": "Heating"
+              },
+              "temperatureSource": {
+                "title": "Temperature shown",
+                "type": "string",
+                "default": "average",
+                "oneOf": [
+                  {
+                    "title": "Average of the tado rooms",
+                    "enum": [
+                      "average"
+                    ]
+                  },
+                  {
+                    "title": "A chosen room",
+                    "enum": [
+                      "room"
+                    ]
+                  },
+                  {
+                    "title": "The setpoint",
+                    "enum": [
+                      "setpoint"
+                    ]
+                  }
+                ],
+                "description": "The heat pump does not measure room temperature. Fallbacks: chosen room unavailable → average; no tado room → setpoint."
+              },
+              "referenceRoom": {
+                "title": "Reference room",
+                "type": "string",
+                "placeholder": "Living room",
+                "description": "Exact tado room name (case does not matter)."
+              },
+              "writable": {
+                "title": "Setpoint and on/off can be changed from HomeKit",
+                "type": "boolean",
+                "default": false,
+                "description": "Same call as the tado app. ON resumes the schedule."
+              },
+              "termination": {
+                "type": "string",
+                "default": "NEXT_TIME_BLOCK",
+                "title": "A change lasts",
+                "oneOf": [
+                  {
+                    "title": "Until the next schedule change",
+                    "enum": [
+                      "NEXT_TIME_BLOCK"
+                    ]
+                  },
+                  {
+                    "title": "For a set time",
+                    "enum": [
+                      "TIMER"
+                    ]
+                  },
+                  {
+                    "title": "Until changed again",
+                    "enum": [
+                      "MANUAL"
+                    ]
+                  }
+                ]
+              },
+              "timerMinutes": {
+                "title": "Duration (minutes)",
+                "type": "integer",
+                "default": 60,
+                "minimum": 5,
+                "maximum": 1440
+              }
+            }
+          },
+          "setpoint": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "default": false
+              },
+              "name": {
+                "title": "Name in HomeKit",
+                "type": "string",
+                "placeholder": "Heating setpoint"
+              },
+              "separate": {
+                "type": "boolean",
+                "default": false
+              }
+            }
+          },
+          "active": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "default": false
+              },
+              "name": {
+                "title": "Name in HomeKit",
+                "type": "string",
+                "placeholder": "Heating running"
+              },
+              "separate": {
+                "type": "boolean",
+                "default": false
+              }
+            }
+          },
+          "boostActive": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "default": false
+              },
+              "name": {
+                "title": "Name in HomeKit",
+                "type": "string",
+                "placeholder": "Heating boost active"
+              },
+              "separate": {
+                "type": "boolean",
+                "default": false
+              }
+            }
+          },
+          "boost": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "default": false
+              },
+              "name": {
+                "title": "Name in HomeKit",
+                "type": "string",
+                "placeholder": "Heating boost"
+              },
+              "separate": {
+                "type": "boolean",
+                "default": false
+              }
+            }
+          }
+        }
+      },
+      "rooms": {
+        "type": "object",
+        "properties": {
+          "humidity": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "title": "Humidity",
+                "type": "boolean",
+                "default": false,
+                "description": "Not exposed by Matter."
+              }
+            }
+          },
+          "openWindow": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "title": "Open window",
+                "type": "boolean",
+                "default": false,
+                "description": "Contact open when tado detects an open window."
+              }
+            }
+          },
+          "lowBattery": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "title": "Low battery",
+                "type": "boolean",
+                "default": false,
+                "description": "Shown on the humidity / window sensors (needs one of them). Read at most hourly."
+              }
+            }
+          },
+          "thermostats": {
+            "type": "object",
+            "properties": {
+              "hidden": {
+                "title": "Hide room thermostat tiles",
+                "type": "boolean",
+                "default": true,
+                "description": "Hidden by default: tado X valves already reach HomeKit through Matter."
+              },
+              "writable": {
+                "title": "Room temperature and mode can be changed from HomeKit",
+                "type": "boolean",
+                "default": false,
+                "description": "AUTO = back to schedule, OFF = frost protection."
+              },
+              "termination": {
+                "type": "string",
+                "default": "NEXT_TIME_BLOCK",
+                "title": "A change lasts",
+                "oneOf": [
+                  {
+                    "title": "Until the next schedule change",
+                    "enum": [
+                      "NEXT_TIME_BLOCK"
+                    ]
+                  },
+                  {
+                    "title": "For a set time",
+                    "enum": [
+                      "TIMER"
+                    ]
+                  },
+                  {
+                    "title": "Until changed again",
+                    "enum": [
+                      "MANUAL"
+                    ]
+                  }
+                ]
+              },
+              "timerMinutes": {
+                "title": "Duration (minutes)",
+                "type": "integer",
+                "default": 60,
+                "minimum": 5,
+                "maximum": 1440
+              }
+            }
+          }
+        }
+      },
+      "pollSeconds": {
+        "title": "Read interval (seconds)",
+        "type": "integer",
+        "default": 1200,
+        "minimum": 60,
+        "description": "Raised automatically to fit the daily limit. With Auto-Assist / AI Assist, 300 is fine."
+      },
+      "dailyCallLimit": {
+        "title": "Daily API call limit",
+        "type": "integer",
+        "default": 90,
+        "minimum": 10,
+        "description": "Hard limit. tado allows 100/day without subscription, 20 000/day with Auto-Assist or AI Assist."
+      },
+      "logReadings": {
+        "title": "Readings in the log",
+        "type": "string",
+        "default": "none",
+        "oneOf": [
+          {
+            "title": "None (debug mode only)",
+            "enum": [
+              "none"
+            ]
+          },
+          {
+            "title": "Only when a value changes",
+            "enum": [
+              "changes"
+            ]
+          },
+          {
+            "title": "Every read",
+            "enum": [
+              "all"
+            ]
+          }
+        ],
+        "description": "Commands, warnings and errors are always logged."
+      },
+      "discover": {
+        "title": "Discover mode",
+        "type": "boolean",
+        "default": false,
+        "description": "Logs the raw API responses (heat pump, rooms, devices) with identifiers redacted, then stops."
+      }
+    }
+  },
+  "layout": [
+    "homeId",
+    "name",
+    "language",
+    {
+      "type": "fieldset",
+      "title": "Hot water (Heat Pump Optimizer X)",
+      "expandable": true,
+      "expanded": false,
+      "items": [
+        {
+          "type": "flex",
+          "flex-flow": "row wrap",
+          "items": [
+            {
+              "key": "hotWater.heater.enabled",
+              "title": "Hot water tile",
+              "flex": "1 1 45%"
+            },
+            {
+              "key": "hotWater.heater.name",
+              "flex": "1 1 50%"
+            },
+            {
+              "key": "hotWater.heater.setpointWritable",
+              "flex": "1 1 100%",
+              "condition": {
+                "functionBody": "try { return model.hotWater.heater.enabled === true; } catch (e) { return false; }"
+              }
+            },
+            {
+              "key": "hotWater.heater.setpointEdit",
+              "flex": "1 1 60%",
+              "condition": {
+                "functionBody": "try { return model.hotWater.heater.enabled === true && model.hotWater.heater.setpointWritable === true; } catch (e) { return false; }"
+              }
+            },
+            {
+              "key": "hotWater.heater.minSetpoint",
+              "flex": "1 1 35%",
+              "condition": {
+                "functionBody": "try { return model.hotWater.heater.enabled === true && model.hotWater.heater.setpointWritable === true; } catch (e) { return false; }"
+              }
+            },
+            {
+              "key": "hotWater.heater.powerWritable",
+              "flex": "1 1 100%",
+              "condition": {
+                "functionBody": "try { return model.hotWater.heater.enabled === true; } catch (e) { return false; }"
+              }
+            }
+          ]
+        },
+        {
+          "type": "help",
+          "helpvalue": "<p class=\"help-block\"><strong>Sensors</strong></p>"
+        },
+        {
+          "type": "flex",
+          "flex-flow": "row wrap",
+          "items": [
+            {
+              "key": "hotWater.temperature.enabled",
+              "title": "Water temperature",
+              "flex": "1 1 45%"
+            },
+            {
+              "key": "hotWater.temperature.name",
+              "flex": "1 1 50%"
+            }
+          ]
+        },
+        {
+          "type": "flex",
+          "flex-flow": "row wrap",
+          "items": [
+            {
+              "key": "hotWater.setpoint.enabled",
+              "title": "Setpoint",
+              "flex": "1 1 45%"
+            },
+            {
+              "key": "hotWater.setpoint.name",
+              "flex": "1 1 50%"
+            }
+          ]
+        },
+        {
+          "type": "flex",
+          "flex-flow": "row wrap",
+          "items": [
+            {
+              "key": "hotWater.heating.enabled",
+              "title": "Heating (occupancy)",
+              "flex": "1 1 45%"
+            },
+            {
+              "key": "hotWater.heating.name",
+              "flex": "1 1 50%"
+            }
+          ]
+        },
+        {
+          "type": "flex",
+          "flex-flow": "row wrap",
+          "items": [
+            {
+              "key": "hotWater.tankFull.enabled",
+              "title": "Tank full (contact, closed = full)",
+              "flex": "1 1 45%"
+            },
+            {
+              "key": "hotWater.tankFull.name",
+              "flex": "1 1 50%"
+            }
+          ]
+        },
+        {
+          "type": "flex",
+          "flex-flow": "row wrap",
+          "items": [
+            {
+              "key": "hotWater.boostActive.enabled",
+              "title": "Boost active (occupancy)",
+              "flex": "1 1 45%"
+            },
+            {
+              "key": "hotWater.boostActive.name",
+              "flex": "1 1 50%"
+            }
+          ]
+        },
+        {
+          "type": "help",
+          "helpvalue": "<p class=\"help-block\"><strong>Controls</strong></p>"
+        },
+        {
+          "type": "flex",
+          "flex-flow": "row wrap",
+          "items": [
+            {
+              "key": "hotWater.boost.enabled",
+              "title": "Boost switch",
+              "flex": "1 1 45%"
+            },
+            {
+              "key": "hotWater.boost.name",
+              "flex": "1 1 50%"
+            }
+          ]
+        },
+        {
+          "type": "flex",
+          "flex-flow": "row wrap",
+          "items": [
+            {
+              "key": "hotWater.power.enabled",
+              "title": "On/off switch — OFF stops hot water",
+              "flex": "1 1 45%"
+            },
+            {
+              "key": "hotWater.power.name",
+              "flex": "1 1 50%"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Heating (tile, setpoint and running need a Heat Pump Optimizer X)",
+      "expandable": true,
+      "expanded": false,
+      "items": [
+        {
+          "type": "flex",
+          "flex-flow": "row wrap",
+          "items": [
+            {
+              "key": "heating.heater.enabled",
+              "title": "Heating tile",
+              "flex": "1 1 45%"
+            },
+            {
+              "key": "heating.heater.name",
+              "flex": "1 1 50%"
+            },
+            {
+              "key": "heating.heater.temperatureSource",
+              "flex": "1 1 60%",
+              "condition": {
+                "functionBody": "try { return model.heating.heater.enabled === true; } catch (e) { return false; }"
+              }
+            },
+            {
+              "key": "heating.heater.referenceRoom",
+              "flex": "1 1 35%",
+              "condition": {
+                "functionBody": "try { return model.heating.heater.enabled === true && model.heating.heater.temperatureSource === 'room'; } catch (e) { return false; }"
+              }
+            },
+            {
+              "key": "heating.heater.writable",
+              "flex": "1 1 100%",
+              "condition": {
+                "functionBody": "try { return model.heating.heater.enabled === true; } catch (e) { return false; }"
+              }
+            },
+            {
+              "key": "heating.heater.termination",
+              "flex": "1 1 60%",
+              "condition": {
+                "functionBody": "try { return model.heating.heater.enabled === true && model.heating.heater.writable === true; } catch (e) { return false; }"
+              }
+            },
+            {
+              "key": "heating.heater.timerMinutes",
+              "flex": "1 1 35%",
+              "condition": {
+                "functionBody": "try { return model.heating.heater.enabled === true && model.heating.heater.writable === true && model.heating.heater.termination === 'TIMER'; } catch (e) { return false; }"
+              }
+            }
+          ]
+        },
+        {
+          "type": "help",
+          "helpvalue": "<p class=\"help-block\"><strong>Sensors</strong></p>"
+        },
+        {
+          "type": "flex",
+          "flex-flow": "row wrap",
+          "items": [
+            {
+              "key": "heating.setpoint.enabled",
+              "title": "Setpoint",
+              "flex": "1 1 45%"
+            },
+            {
+              "key": "heating.setpoint.name",
+              "flex": "1 1 50%"
+            }
+          ]
+        },
+        {
+          "type": "flex",
+          "flex-flow": "row wrap",
+          "items": [
+            {
+              "key": "heating.active.enabled",
+              "title": "Heating running (occupancy)",
+              "flex": "1 1 45%"
+            },
+            {
+              "key": "heating.active.name",
+              "flex": "1 1 50%"
+            }
+          ]
+        },
+        {
+          "type": "flex",
+          "flex-flow": "row wrap",
+          "items": [
+            {
+              "key": "heating.boostActive.enabled",
+              "title": "Boost active (occupancy, +1 API call per read)",
+              "flex": "1 1 45%"
+            },
+            {
+              "key": "heating.boostActive.name",
+              "flex": "1 1 50%"
+            }
+          ]
+        },
+        {
+          "type": "help",
+          "helpvalue": "<p class=\"help-block\"><strong>Controls</strong></p>"
+        },
+        {
+          "type": "flex",
+          "flex-flow": "row wrap",
+          "items": [
+            {
+              "key": "heating.boost.enabled",
+              "title": "Boost switch — boosts ALL rooms; OFF resumes the schedule and cancels manual overrides (+1 API call per read)",
+              "flex": "1 1 45%"
+            },
+            {
+              "key": "heating.boost.name",
+              "flex": "1 1 50%"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Rooms",
+      "description": "One accessory per tado room, to place in the matching HomeKit room.",
+      "expandable": true,
+      "expanded": false,
+      "items": [
+        "rooms.humidity.enabled",
+        "rooms.openWindow.enabled",
+        "rooms.lowBattery.enabled",
+        "rooms.thermostats.hidden",
+        {
+          "key": "rooms.thermostats.writable",
+          "condition": {
+            "functionBody": "try { return model.rooms.thermostats.hidden === false; } catch (e) { return false; }"
+          }
+        },
+        {
+          "type": "flex",
+          "flex-flow": "row wrap",
+          "items": [
+            {
+              "key": "rooms.thermostats.termination",
+              "flex": "1 1 60%",
+              "condition": {
+                "functionBody": "try { return model.rooms.thermostats.hidden === false && model.rooms.thermostats.writable === true; } catch (e) { return false; }"
+              }
+            },
+            {
+              "key": "rooms.thermostats.timerMinutes",
+              "flex": "1 1 35%",
+              "condition": {
+                "functionBody": "try { return model.rooms.thermostats.hidden === false && model.rooms.thermostats.writable === true && model.rooms.thermostats.termination === 'TIMER'; } catch (e) { return false; }"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Layout in the Home app",
+      "description": "Hot water items go inside the hot water tile, heating items inside the heating tile (or one Heating accessory when 2+ are enabled). Tick an item to keep it as its own accessory.",
+      "expandable": true,
+      "expanded": false,
+      "items": [
+        {
+          "type": "help",
+          "helpvalue": "<p class=\"help-block\"><strong>Hot water</strong></p>"
+        },
+        {
+          "key": "hotWater.temperature.separate",
+          "title": "Water temperature"
+        },
+        {
+          "key": "hotWater.setpoint.separate",
+          "title": "Setpoint"
+        },
+        {
+          "key": "hotWater.heating.separate",
+          "title": "Heating"
+        },
+        {
+          "key": "hotWater.tankFull.separate",
+          "title": "Tank full"
+        },
+        {
+          "key": "hotWater.boostActive.separate",
+          "title": "Boost active"
+        },
+        {
+          "key": "hotWater.boost.separate",
+          "title": "Boost switch"
+        },
+        {
+          "key": "hotWater.power.separate",
+          "title": "On/off switch"
+        },
+        {
+          "type": "help",
+          "helpvalue": "<p class=\"help-block\"><strong>Heating</strong></p>"
+        },
+        {
+          "key": "heating.setpoint.separate",
+          "title": "Setpoint"
+        },
+        {
+          "key": "heating.active.separate",
+          "title": "Heating running"
+        },
+        {
+          "key": "heating.boostActive.separate",
+          "title": "Boost active"
+        },
+        {
+          "key": "heating.boost.separate",
+          "title": "Boost switch"
+        }
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Advanced",
+      "expandable": true,
+      "expanded": false,
+      "items": [
+        "pollSeconds",
+        "dailyCallLimit",
+        "logReadings",
+        "discover"
+      ]
+    }
+  ]
+}

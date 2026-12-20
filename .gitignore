@@ -1,0 +1,13 @@
+node_modules/
+*.tgz
+.DS_Store
+
+# Never commit credentials, captures or real API dumps
+*.har
+*token*.json
+*-schedule-backup.json
+*-quota.json
+*.log
+.env*
+config.json
+dumps/

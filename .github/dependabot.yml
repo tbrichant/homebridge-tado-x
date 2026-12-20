@@ -1,0 +1,8 @@
+# Keeps the pinned GitHub Actions (commit hashes) up to date: Dependabot opens a pull request
+# with the new hash and version when an action publishes a release.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

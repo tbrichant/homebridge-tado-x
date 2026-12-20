@@ -1,0 +1,72 @@
+{
+ "type": "HEAT_PUMP",
+ "supportsCalculatingEnergyEfficiency": false,
+ "connection": {
+  "state": "CONNECTED"
+ },
+ "spaceOperationMode": "HEATING",
+ "heating": {
+  "available": true,
+  "capabilities": {
+   "temperatureRangeInCelsius": {
+    "min": 4,
+    "max": 35,
+    "step": 0.5
+   }
+  },
+  "currentBlockSetpoint": {
+   "setpointType": "TARGET",
+   "setpointValue": {
+    "valueType": "TEMPERATURE_C",
+    "value": "18.5"
+   }
+  },
+  "nextBlockSetpoint": {
+   "setpointType": "FALLBACK",
+   "setpointValue": {
+    "valueType": "TEMPERATURE_C",
+    "value": "18.0"
+   }
+  },
+  "nextBlockStartTime": "2026-12-19T21:00:00Z",
+  "roomFeedbackMode": "TADO",
+  "roomGuidedModeActive": false,
+  "standbyActive": false,
+  "overlayActive": false,
+  "overlaySetpoint": null,
+  "setting": {
+   "power": "ON",
+   "temperature": {
+    "value": 18.5
+   }
+  },
+  "manualControlTermination": null,
+  "loadShiftingActive": false,
+  "loadShiftingTermination": null,
+  "heatingActivityInPercent": 0,
+  "showRoomGuidedModeNotification": false
+ },
+ "domesticHotWater": {
+  "available": true,
+  "currentBlockSetpoint": {
+   "setpointType": "TARGET",
+   "setpointValue": {
+    "valueType": "TEMPERATURE_C",
+    "value": "55.0"
+   }
+  },
+  "nextBlockSetpoint": {
+   "setpointType": "FALLBACK",
+   "setpointValue": {
+    "valueType": "TEMPERATURE_C",
+    "value": "45.0"
+   }
+  },
+  "nextBlockStartTime": "2026-12-19T21:00:00Z",
+  "currentTemperatureInCelsius": 49,
+  "heatingActivityInPercent": 100,
+  "manualOffActive": false,
+  "tankIsFullyLoaded": false,
+  "boostActive": false
+ }
+}

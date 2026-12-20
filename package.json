@@ -1,0 +1,41 @@
+{
+  "name": "homebridge-tado-x",
+  "displayName": "Tado X",
+  "version": "0.18.0",
+  "description": "Unofficial HomeKit sensors and controls for tado X devices: rooms (humidity, open windows, batteries, thermostats, boost) and the Heat Pump Optimizer X (hot water, heating), via the undocumented hops.tado.com API.",
+  "main": "index.js",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tbrichant/homebridge-tado-x.git"
+  },
+  "bugs": {
+    "url": "https://github.com/tbrichant/homebridge-tado-x/issues"
+  },
+  "homepage": "https://github.com/tbrichant/homebridge-tado-x#readme",
+  "keywords": [
+    "homebridge-plugin",
+    "tado",
+    "tado x",
+    "thermostat",
+    "radiator",
+    "heat pump",
+    "hot water",
+    "homekit"
+  ],
+  "engines": {
+    "node": ">=22",
+    "homebridge": "^1.8.0 || ^2.0.0"
+  },
+  "files": [
+    "index.js",
+    "config.schema.json",
+    "README.md",
+    "SECURITY.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}

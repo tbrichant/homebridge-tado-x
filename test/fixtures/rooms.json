@@ -1,0 +1,46 @@
+[
+ {
+  "id": 1,
+  "name": "Bedroom 1",
+  "sensorDataPoints": {
+   "insideTemperature": {
+    "value": 18.7
+   },
+   "humidity": {
+    "percentage": 62
+   }
+  },
+  "setting": {
+   "power": "ON",
+   "temperature": {
+    "value": 18.5
+   }
+  },
+  "boostMode": null,
+  "connection": {
+   "state": "CONNECTED"
+  }
+ },
+ {
+  "id": 2,
+  "name": "Bathroom",
+  "sensorDataPoints": {
+   "insideTemperature": {
+    "value": 18.8
+   },
+   "humidity": {
+    "percentage": 68
+   }
+  },
+  "setting": {
+   "power": "ON",
+   "temperature": {
+    "value": 18
+   }
+  },
+  "boostMode": null,
+  "connection": {
+   "state": "CONNECTED"
+  }
+ }
+]
