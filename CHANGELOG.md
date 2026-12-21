@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.18.3
+
+Documentation only, no change in the plugin itself.
+
+- README: clearer introduction, screenshots of the hot water tile and of the settings screen, badges.
+- npm: shorter description, more keywords.
+
 ## 0.18.2
 
 Fixes for the Homebridge verification checks.

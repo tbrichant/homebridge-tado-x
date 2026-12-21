@@ -4,6 +4,10 @@
 
 # homebridge-tado-x
 
+[![npm version](https://img.shields.io/npm/v/homebridge-tado-x)](https://www.npmjs.com/package/homebridge-tado-x)
+[![Tests](https://github.com/tbrichant/homebridge-tado-x/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tbrichant/homebridge-tado-x/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/npm/l/homebridge-tado-x)](https://github.com/tbrichant/homebridge-tado-x/blob/main/LICENSE)
+
 **See and control your tado° X heat pump in Apple Home.**
 
 <p align="center">

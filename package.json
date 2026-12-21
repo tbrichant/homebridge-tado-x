@@ -1,8 +1,8 @@
 {
   "name": "homebridge-tado-x",
   "displayName": "Tado X",
-  "version": "0.18.2",
-  "description": "Unofficial HomeKit sensors and controls for tado X devices: rooms (humidity, open windows, batteries, thermostats, boost) and the Heat Pump Optimizer X (hot water, heating), via the undocumented hops.tado.com API.",
+  "version": "0.18.3",
+  "description": "tado X in Apple Home: Heat Pump Optimizer X, hot water, heating, room humidity, open windows and batteries. Unofficial.",
   "main": "index.js",
   "license": "MIT",
   "repository": {
@@ -22,7 +22,13 @@
     "radiator",
     "heat pump",
     "hot water",
-    "homekit"
+    "homekit",
+    "tado-x",
+    "heat pump optimizer",
+    "heat-pump",
+    "apple home",
+    "humidity",
+    "domestic hot water"
   ],
   "engines": {
     "node": ">=22",
