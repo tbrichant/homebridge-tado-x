@@ -6,6 +6,7 @@
 - **Room temperature sensors** (`rooms.temperature`, off by default), to get a temperature graph per room without showing the thermostat tiles.
 - README: new structure with a table of contents, clearer introduction, screenshots of the hot water tile and of the settings screen, badges.
 - README: comparison with Matter and `homebridge-tado`, FAQ. Setpoint, legionella and troubleshooting details moved to `docs/`.
+- SECURITY.md: table of contents, measures grouped by topic, direct link to report a vulnerability.
 - npm: shorter description, more keywords.
 
 ## 0.18.2
