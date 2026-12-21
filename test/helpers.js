@@ -9,9 +9,10 @@ const path = require('path');
 const fixture = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8'));
 
 class Char {
-  constructor(name) { this.name = name; this.value = undefined; this.props = {}; }
+  constructor(name, uuid, props) { this.name = name; this.UUID = uuid; this.initialProps = props; this.value = undefined; this.props = {}; }
   setProps(p) { Object.assign(this.props, p); return this; }
   onSet(fn) { this.setHandler = fn; return this; }
+  onGet(fn) { this.getHandler = fn; return this; }
   updateValue(v) { this.value = v; return this; }
 }
 
@@ -23,18 +24,20 @@ class Svc {
   setCharacteristic(c, v) { this.getCharacteristic(c).value = v; return this; }
   updateCharacteristic(c, v) { this.getCharacteristic(c).value = v; return this; }
   testCharacteristic(c) { return Boolean(this.chars[c]); }
-  addCharacteristic(c) { return this.getCharacteristic(c); }
+  addCharacteristic(c) { if (c instanceof Char) return (this.chars[c.UUID] = c); return this.getCharacteristic(c); }
+  get characteristics() { return Object.values(this.chars); }
   setPrimaryService() { this.primary = true; }
   value(c) { return this.chars[c]?.value; }
 }
 
-const Service = {};
+// new Service(name, uuid) as HAP does for custom services
+const Service = function Service(name, uuid) { return new Svc({ UUID: uuid }, name); };
 for (const n of ['AccessoryInformation', 'TemperatureSensor', 'OccupancySensor', 'ContactSensor', 'Switch', 'HeaterCooler', 'HumiditySensor', 'Thermostat']) {
   Service[n] = { UUID: n };
 }
 
 const enumChar = (name, values) => Object.assign(Object.create({ toString: () => name }), values);
-const Characteristic = {
+const Characteristic = Object.assign(function Characteristic(name, uuid, props) { return new Char(name, uuid, props); }, {
   Manufacturer: 'Manufacturer', Model: 'Model', SerialNumber: 'SerialNumber', Name: 'Name', ConfiguredName: 'ConfiguredName',
   StatusFault: 'StatusFault', CurrentTemperature: 'CurrentTemperature', OccupancyDetected: 'OccupancyDetected',
   ContactSensorState: 'ContactSensorState', On: 'On', CurrentRelativeHumidity: 'CurrentRelativeHumidity', StatusLowBattery: 'StatusLowBattery', HeatingThresholdTemperature: 'HeatingThresholdTemperature',
@@ -45,13 +48,13 @@ const Characteristic = {
   CurrentHeatingCoolingState: enumChar('CurrentHeatingCoolingState', { OFF: 0, HEAT: 1, COOL: 2 }),
   TemperatureDisplayUnits: enumChar('TemperatureDisplayUnits', { CELSIUS: 0, FAHRENHEIT: 1 }),
   TargetTemperature: 'TargetTemperature',
-};
+});
 
 class Accessory {
   constructor(name, uuid) { this.displayName = name; this.UUID = uuid; this.context = {}; this.services = [new Svc(Service.AccessoryInformation)]; }
   getService(type) { return this.services.find((s) => s.type === type); }
   getServiceById(type, sub) { return this.services.find((s) => s.type === type && s.subtype === sub); }
-  addService(type, name, sub) { const s = new Svc(type, name, sub); this.services.push(s); return s; }
+  addService(type, name, sub) { const s = type instanceof Svc ? type : new Svc(type, name, sub); this.services.push(s); return s; }
   removeService(s) { this.services = this.services.filter((x) => x !== s); }
 }
 
@@ -129,11 +132,13 @@ function makePlatform(config, { routes, token = 'refresh-1', storage } = {}) {
   };
 
   let launch;
+  let shutdown;
   const api = {
     hap: {
       Service, Characteristic, HapStatusError,
       HAPStatus: { SERVICE_COMMUNICATION_FAILURE: -70402, READ_ONLY_CHARACTERISTIC: -70404 },
-      Perms: { PAIRED_READ: 'pr', PAIRED_WRITE: 'pw', NOTIFY: 'ev' },
+      Perms: { PAIRED_READ: 'pr', PAIRED_WRITE: 'pw', NOTIFY: 'ev', HIDDEN: 'hd' },
+      Formats: { DATA: 'data', UINT8: 'uint8' },
       uuid: { generate: (s) => s },
     },
     platformAccessory: Accessory,
@@ -141,7 +146,7 @@ function makePlatform(config, { routes, token = 'refresh-1', storage } = {}) {
     registerPlatform: (plugin, platform, ctor) => { api.ctor = ctor; },
     registerPlatformAccessories: (a, b, accs) => state.registered.push(...accs),
     unregisterPlatformAccessories: () => {},
-    on: (event, fn) => { launch = fn; },
+    on: (event, fn) => { if (event === 'shutdown') shutdown = fn; else launch = fn; },
   };
 
   const plugin = require('..');
@@ -153,7 +158,7 @@ function makePlatform(config, { routes, token = 'refresh-1', storage } = {}) {
   const platform = new api.ctor(log, config, api);
   // Create accessories like Homebridge does at launch (start() also polls, which tests do by hand)
   if (!config.discover && platform.enabled && /^\d+$/.test(String(config.homeId))) platform.setupAccessories();
-  return { platform, state, storage, launch: () => launch && launch(), Characteristic };
+  return { platform, state, storage, launch: () => launch && launch(), shutdown: () => shutdown && shutdown(), Characteristic };
 }
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));

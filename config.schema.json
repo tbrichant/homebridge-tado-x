@@ -386,6 +386,17 @@
       "rooms": {
         "type": "object",
         "properties": {
+          "temperature": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "title": "Temperature",
+                "type": "boolean",
+                "default": false,
+                "description": "Already available through Matter. Useful with the Eve history, to get a temperature graph per room."
+              }
+            }
+          },
           "humidity": {
             "type": "object",
             "properties": {
@@ -415,7 +426,7 @@
                 "title": "Low battery",
                 "type": "boolean",
                 "default": false,
-                "description": "Shown on the humidity / window sensors (needs one of them). Read at most hourly."
+                "description": "Shown on the temperature / humidity / window sensors (needs one of them). Read at most hourly."
               }
             }
           },
@@ -483,6 +494,12 @@
         "default": 90,
         "minimum": 10,
         "description": "Hard limit. tado allows 100/day without subscription, 20 000/day with Auto-Assist or AI Assist."
+      },
+      "eveHistory": {
+        "title": "Temperature history in the Eve app",
+        "type": "boolean",
+        "default": false,
+        "description": "Records about 4 weeks, one point every 10 minutes, on this machine only. The graphs are visible in Eve, not in the Home app. Turning this off deletes the recorded history."
       },
       "logReadings": {
         "title": "Readings in the log",
@@ -819,6 +836,7 @@
       "expandable": true,
       "expanded": false,
       "items": [
+        "rooms.temperature.enabled",
         "rooms.humidity.enabled",
         "rooms.openWindow.enabled",
         "rooms.lowBattery.enabled",
@@ -920,6 +938,7 @@
       "items": [
         "pollSeconds",
         "dailyCallLimit",
+        "eveHistory",
         "logReadings",
         "discover"
       ]

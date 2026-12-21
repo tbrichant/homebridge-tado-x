@@ -72,12 +72,13 @@ Without a Heat Pump Optimizer X, turn off the hot water and heat pump heating it
 
 | Key | HomeKit type | What it shows |
 |---|---|---|
+| `rooms.temperature` | Temperature sensor | Room temperature. Already available through Matter; useful for the [Eve history](#temperature-history-in-the-eve-app) |
 | `rooms.humidity` | Humidity sensor | Room humidity (Matter does not expose it) |
 | `rooms.openWindow` | Contact sensor | Open = tado detected an open window |
 | `rooms.thermostats` | Thermostat | One tile per room: temperature, setpoint, heating, humidity. **Hidden by default** (`hidden: true`) because the valves already reach HomeKit through Matter. Changing it needs `rooms.thermostats.writable`; a change lasts until the next schedule change by default (`termination`: `NEXT_TIME_BLOCK`, `TIMER` + `timerMinutes`, or `MANUAL`). |
 | `rooms.lowBattery` | Low battery status | Shown on the room's sensors when a valve or thermostat reports a low battery (devices read at most hourly) |
 
-Both use the same extra API call per read. Room temperatures are not included: tado X thermostats already reach HomeKit through Matter.
+All room items share one extra API call per read. Room temperatures are off by default: tado X thermostats already reach HomeKit through Matter.
 
 ### Layout in the Home app
 
@@ -88,6 +89,18 @@ Like the Daikin Cloud plugin, items are grouped:
 - `"separate": true` on any item keeps it as its own accessory (e.g. to put it in another room).
 
 Depending on your iOS version, the Home app shows grouped items inside the tile or offers "Show as separate tiles" in the accessory settings.
+
+## Temperature history in the Eve app
+
+Turn on **Temperature history in the Eve app** in the **Advanced** section of the settings (`eveHistory`, off by default) to get graphs in the free [Eve](https://www.evehome.com) app. The Home app does not show them.
+
+- **What is recorded:** the temperature of the hot water and heating items, and for rooms what you enabled: temperature (`rooms.temperature`), humidity (`rooms.humidity`), or both plus the setpoint and heating power with the thermostat tiles.
+- **One history per accessory.** When items are grouped in a tile, the tile's temperature is recorded. Use `"separate": true` to give a setpoint its own graph.
+- **One point every 10 minutes, about 4 weeks.** It starts when you turn the option on: past tado data is not imported. No extra tado call is made. If `pollSeconds` is above 600, the last reading is repeated between two reads and the graph looks like steps.
+- **Holes are real:** when tado cannot be read or a room is offline, nothing is recorded.
+- The history is saved every hour and when Homebridge stops, in `tado-x-eve-history.json`. After a crash, up to one hour can be missing. **Turning the option off deletes the file.**
+
+Eve does not publish this format, so an Eve update could break the graphs. The rest of the plugin would not be affected.
 
 > [!WARNING]
 > **Unofficial.** This plugin talks to `hops.tado.com`, an undocumented API used by the tado web app. It is not affiliated with, endorsed by or supported by tado GmbH. tado can change or block this API at any time, and the plugin will stop working.
@@ -191,6 +204,7 @@ Full example, with writes:
 | `rooms.thermostats.writable` | `false` | Room thermostat tiles may change temperature and mode. |
 | `hotWater.heater.setpointEdit` | `current` | `current` changes the setpoint of the running block (normal or reduced), `target` always changes the normal one. |
 | `hotWater.heater.minSetpoint` | `45` | Lowest setpoint HomeKit may send. Cannot be set below 45 °C, see [Legionella](https://github.com/tbrichant/homebridge-tado-x/blob/main/docs/HOT-WATER.md#legionella). |
+| `eveHistory` | `false` | Temperature history for the Eve app, see [above](#temperature-history-in-the-eve-app). |
 | `logReadings` | `none` | Readings in the log: `none`, `changes` (only when a value changes) or `all` (every read). Commands, warnings and errors are always logged. |
 | `discover` | `false` | Logs the raw API responses (heat pump, rooms, devices) and stops. The output is redacted so it can be shared: identifiers, names, serial numbers, coordinates and free texts are hidden; states (`CONNECTED`, `NORMAL`…), device types, temperatures, dates and firmware versions are kept. Read it before sharing anyway. |
 
@@ -213,7 +227,7 @@ Full example, with writes:
 
 ## Credits and disclosure
 
-Endpoints were found by observing the tado web app and by reading the open source Home Assistant integration [ha-tado-x](https://github.com/exabird/ha-tado-x) and its forks. This code was written with an AI assistant and reviewed by the author.
+Endpoints were found by observing the tado web app and by reading the open source Home Assistant integration [ha-tado-x](https://github.com/exabird/ha-tado-x) and its forks. The Eve history format is known from [fakegato-history](https://github.com/simont77/fakegato-history) and [homebridge-lib](https://github.com/ebaauw/homebridge-lib). This code was written with an AI assistant and reviewed by the author.
 
 ## License
 

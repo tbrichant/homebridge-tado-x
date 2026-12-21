@@ -19,6 +19,7 @@ This is a small home automation plugin, but it holds a credential to your tado a
 | tado refresh token | Gives access to your **whole tado account**, not only the heat pump: rooms, schedules, presence and geofencing data. |
 | Hot water and heating behaviour | A wrong command can leave you without hot water, cancel your room overrides, or lower the tank temperature (legionella). |
 | Your schedule | Changing the setpoint sends the full weekly schedule back to tado. |
+| Temperature history (only with `eveHistory`) | About 4 weeks of temperatures, humidity and heating activity can show when a home is empty. |
 | Personal data in logs | Room names (often children's first names), home ID. |
 
 ### What the plugin does
@@ -33,9 +34,10 @@ This is a small home automation plugin, but it holds a credential to your tado a
 - **Network:** HTTPS only, to `login.tado.com` and `hops.tado.com`. 15 s timeout on every request. Only when `homeId` is empty, one read-only call to `my.tado.com/api/v2/me` per start finds the account's homes: only their IDs (and their names when there are several) are used and logged, nothing else from the account is logged or kept. No other host is contacted. No telemetry, no analytics.
 - **Logs:** the home ID is not written in normal logs or in HomeKit serial numbers (except once, in clear, when the plugin looks up the homes of the account: see below). Discover mode output is redacted so it can be shared: everything under a sensitive key (names, identifiers, serial numbers, coordinates, network names, e-mails, tokens) is hidden whatever its type; other texts are hidden unless they look like a tado state value, a date or a version number, so unexpected fields are hidden rather than leaked; a last pass removes the home ID, serial numbers and e-mail addresses from the whole text. It is still the user's job to read it before sharing.
 
-- **Files only in the Homebridge storage folder:** the token, the schedule backup and the quota counter, all mode 600. Nothing is written anywhere else.
+- **Files only in the Homebridge storage folder:** the token, the schedule backup, the quota counter and, with `eveHistory`, the temperature history, all mode 600. Nothing is written anywhere else.
 - **TLS checks cannot be switched off:** if `NODE_TLS_REJECT_UNAUTHORIZED=0` is set for the Homebridge process, the plugin refuses to start, because the tado token could then be intercepted.
 - **No unhandled errors:** API errors are handled where they happen, and any unexpected error during a read is caught and logged; the readings then show a fault in HomeKit.
+- **Eve history is off by default.** It stays on the Homebridge machine, contains no room name, and is deleted when the option is turned off. Once enabled, anyone you share your Apple Home with can read it with the Eve app, and Eve keeps its own copy of what it has read. An error in this part is caught and does not stop the readings. A damaged history file is ignored.
 - **No insecure mode, no Homebridge UI credentials:** the plugin only talks to tado. The 0.17.0 option that read a temperature from the Homebridge UI (it needed Homebridge in insecure mode) was removed in 0.18.0; if it is still in a config, it is ignored with a warning.
 - **Home ID lookup:** when `homeId` is empty, the plugin asks tado for the homes of the account at each start (one read-only call to `my.tado.com/api/v2/me`). With a single home it uses it and logs its ID; with several it logs IDs and names, needed to choose. Nothing else from the account is logged or kept.
 - **Token refresh failures are spaced out:** after a failed refresh (network or tado error), the next try waits 1, 2, 4… up to 30 minutes instead of retrying on every call, to avoid being rate-limited or blocked by tado.

@@ -1,7 +1,7 @@
 {
   "name": "homebridge-tado-x",
   "displayName": "Tado X",
-  "version": "0.18.3",
+  "version": "0.19.0",
   "description": "tado X in Apple Home: Heat Pump Optimizer X, hot water, heating, room humidity, open windows and batteries. Unofficial.",
   "main": "index.js",
   "license": "MIT",
@@ -36,6 +36,7 @@
   },
   "files": [
     "index.js",
+    "eve-history.js",
     "config.schema.json",
     "README.md",
     "SECURITY.md",

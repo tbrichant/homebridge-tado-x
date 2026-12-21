@@ -11,6 +11,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { EveHistory, attachHistory, valvePosition, UUID: EVE_UUID } = require('./eve-history');
 
 const PLUGIN_NAME = 'homebridge-tado-x';
 const PLATFORM_NAME = 'TadoX';
@@ -28,6 +29,9 @@ const UUID_PREFIX = 'tado-x';
 const TOKEN_FILE = 'tado-x-token.json';
 const SCHEDULE_BACKUP_FILE = 'tado-x-schedule-backup.json';
 const QUOTA_FILE = 'tado-x-quota.json'; // call counter and recent starts, survives restarts
+const EVE_FILE = 'tado-x-eve-history.json'; // only with eveHistory
+const EVE_TICK_MS = 60 * 1000;
+const EVE_SAVE_MS = 60 * 60 * 1000; // written hourly and at shutdown, to spare SD cards
 
 const HTTP_TIMEOUT_MS = 15000;
 const DEFAULT_DAILY_LIMIT = 90; // tado free tier is 100/day; keep a margin
@@ -70,7 +74,7 @@ const NAMES = {
     heatingSetpoint: 'Heating setpoint', heatingActive: 'Heating running',
     heatingBoost: 'Heating boost active', heatingBoostSwitch: 'Heating boost',
     heatingGroup: 'Heating', heatingHeater: 'Heating',
-    roomHumidity: 'Humidity', roomWindow: 'Window',
+    roomTemperature: 'Temperature', roomHumidity: 'Humidity', roomWindow: 'Window',
   },
   fr: {
     dhwTemperature: 'Eau chaude', dhwHeater: 'Eau chaude', dhwSetpoint: 'Consigne eau chaude',
@@ -79,7 +83,7 @@ const NAMES = {
     heatingSetpoint: 'Consigne chauffage', heatingActive: 'Chauffage en cours',
     heatingBoost: 'Boost chauffage actif', heatingBoostSwitch: 'Boost chauffage',
     heatingGroup: 'Chauffage', heatingHeater: 'Chauffage',
-    roomHumidity: 'Humidité', roomWindow: 'Fenêtre',
+    roomTemperature: 'Température', roomHumidity: 'Humidité', roomWindow: 'Fenêtre',
   },
 };
 
@@ -365,6 +369,7 @@ class TadoXPlatform {
     });
     // Per-room sensors (one accessory per tado room), read from /rooms
     const roomsCfg = this.config.rooms || {};
+    this.roomTemperature = (roomsCfg.temperature || {}).enabled === true;
     this.roomHumidity = (roomsCfg.humidity || {}).enabled === true;
     this.roomWindow = (roomsCfg.openWindow || {}).enabled === true;
     this.roomBattery = (roomsCfg.lowBattery || {}).enabled === true;
@@ -375,14 +380,14 @@ class TadoXPlatform {
     this.roomTimerMinutes = Math.min(1440, Math.max(5, Number(thermoCfg.timerMinutes) || 60));
     this.roomTimers = new Map(); // room id -> pending target temperature timer
     this.wiredThermostats = new Set();
-    if (this.roomBattery && !this.roomHumidity && !this.roomWindow) {
-      this.log.warn('"rooms.lowBattery" needs room humidity or open window to be enabled (it is shown on those sensors).');
+    if (this.roomBattery && !this.roomTemperature && !this.roomHumidity && !this.roomWindow) {
+      this.log.warn('"rooms.lowBattery" needs room temperature, humidity or open window to be enabled (it is shown on those sensors).');
       this.roomBattery = false;
     }
-    this.roomsEnabled = this.roomHumidity || this.roomWindow || this.roomThermostat;
+    this.roomsEnabled = this.roomTemperature || this.roomHumidity || this.roomWindow || this.roomThermostat;
     this.lowBatteryRooms = new Map(); // room id -> true when a device of the room reports a low battery
     this.devicesFetchedAt = 0;
-    this.roomServices = new Map(); // room id -> { humidity, window }
+    this.roomServices = new Map(); // room id -> { temperature, humidity, window, thermostat }
     this.needsRooms = this.enabled.some((s) => s.needsRooms) || this.roomsEnabled;
     // Only items of the Heat Pump Optimizer X read /heatPump: a tado X home without one uses rooms only
     this.needsHeatPump = this.enabled.some((s) => HEAT_PUMP_KEYS.has(s.key));
@@ -401,6 +406,10 @@ class TadoXPlatform {
 
     this.storage = api.user.storagePath();
     this.tokenFile = path.join(this.storage, TOKEN_FILE);
+
+    // Temperature history for the Eve app, off by default
+    this.eveHistory = this.config.eveHistory === true;
+    this.histories = new Map(); // accessory UUID -> { history, publish }
     this.accessToken = null;
     this.accessTokenExpiry = 0;
     this.refreshToken = this.loadRefreshToken();
@@ -427,6 +436,8 @@ class TadoXPlatform {
 
     this.polling = false;
     this.pollQueued = false;
+
+    this.guardEve(() => this.loadEveHistory());
 
     // Disabling TLS verification for the whole process would expose the tado token: refuse to run
     if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0') {
@@ -543,6 +554,11 @@ class TadoXPlatform {
       return;
     }
 
+    if (this.eveHistory) {
+      setInterval(() => this.recordEveHistory(), EVE_TICK_MS);
+      this.api.on('shutdown', () => this.guardEve(() => this.saveEveHistory()));
+    }
+
     // The interval is started even if the first read fails, so the plugin recovers by itself
     setInterval(() => this.poll(), this.pollSeconds * 1000);
     const delay = this.startDelay();
@@ -550,7 +566,7 @@ class TadoXPlatform {
     this.log.info(`${this.enabled.length} item(s), reading every ${this.pollSeconds} s `
       + `(~${Math.round(86400 / this.pollSeconds) * perPoll} calls/day, limit ${this.dailyLimit}). `
       + `Writes: ${this.allowWrites ? WRITE_PERMS.filter((p) => this.perm[p]).join(', ') : 'none (read-only)'}. `
-      + `Readings logged: ${this.logReadings}.`);
+      + `Readings logged: ${this.logReadings}. Eve history: ${this.eveHistory ? 'on' : 'off'}.`);
     if (delay > 0) {
       this.log.warn(`Homebridge restarted ${this.recentStarts.length} times in ${CRASH_WINDOW_MS / 60000} min: `
         + `first tado read delayed by ${Math.round(delay / 60000)} min to protect the quota.`);
@@ -568,6 +584,7 @@ class TadoXPlatform {
     const { Service, Characteristic, uuid } = this.api.hap;
     const keepAcc = new Set();
     const expected = new Map(); // accessory UUID -> Set of "serviceUUID:subtype"
+    const recorded = new Map(); // accessory UUID -> item recorded for Eve
 
     const heater = this.enabled.find((x) => x.kind === 'heater' && x.group === 'hotWater');
     const heatingHeater = this.enabled.find((x) => x.kind === 'heater' && x.group === 'heating');
@@ -624,6 +641,13 @@ class TadoXPlatform {
       }
       if (s.kind === 'temp') {
         svc.getCharacteristic(Characteristic.CurrentTemperature).setProps({ minValue: -50, maxValue: 100, minStep: 0.1 });
+        this.eveUnits(svc);
+      }
+      // One history per accessory: the tile first, then a measured temperature, then a setpoint
+      if (s.kind === 'heater' || s.kind === 'temp') {
+        const rank = s.kind === 'heater' ? 0 : s.key === 'dhwTemperature' ? 1 : 2;
+        const best = recorded.get(acc.UUID);
+        if (!best || rank < best.rank) recorded.set(acc.UUID, { rank, key: s.key });
       }
       this.services[s.key] = svc;
     };
@@ -653,6 +677,13 @@ class TadoXPlatform {
       } else {
         addItem(getAcc(s.key, s.name), s);
       }
+    }
+
+    this.eveItems = new Map(); // item key -> accessory UUID
+    for (const [accId, { key }] of recorded) {
+      if (!this.addEveHistory(this.cached.get(accId), ['temperature'])) continue;
+      this.eveItems.set(key, accId);
+      expected.get(accId).add(`${EVE_UUID.service}:`);
     }
 
     // Remove services that no longer belong to an accessory
@@ -712,6 +743,14 @@ class TadoXPlatform {
       svc.updateCharacteristic(C.TargetTemperature, Math.min(ROOM_TEMP_MAX, Math.max(ROOM_TEMP_MIN, tgt)));
     }
     svc.updateCharacteristic(C.TargetHeatingCoolingState, on ? S.HEAT : S.OFF);
+    if (this.eveHistory) {
+      this.guardEve(() => valvePosition(this.api.hap, svc)
+        .updateValue(Math.min(100, Math.max(0, Math.round(num(get(room, 'heatingPower.percentage')) || 0)))));
+    } else {
+      // Left in Homebridge's accessory cache after the option was turned off
+      const left = (svc.characteristics || []).find((c) => c.UUID === EVE_UUID.valvePosition);
+      if (left) svc.removeCharacteristic(left);
+    }
     svc.updateCharacteristic(C.CurrentHeatingCoolingState,
       on && heating ? C.CurrentHeatingCoolingState.HEAT : C.CurrentHeatingCoolingState.OFF);
   }
@@ -838,8 +877,19 @@ class TadoXPlatform {
         this.wireThermostat(room.id, t);
         entry.thermostat = t;
       }
-      if (this.roomHumidity) entry.humidity = add(Service.HumiditySensor, 'humidity', names.roomHumidity, !this.roomThermostat);
-      if (this.roomWindow) entry.window = add(Service.ContactSensor, 'openWindow', names.roomWindow, !this.roomThermostat && !this.roomHumidity);
+      if (this.roomTemperature) {
+        entry.temperature = add(Service.TemperatureSensor, 'temperature', names.roomTemperature, !this.roomThermostat);
+        entry.temperature.getCharacteristic(C.CurrentTemperature).setProps({ minValue: -50, maxValue: 100, minStep: 0.1 });
+        this.eveUnits(entry.temperature);
+      }
+      if (this.roomHumidity) entry.humidity = add(Service.HumiditySensor, 'humidity', names.roomHumidity, !this.roomThermostat && !this.roomTemperature);
+      if (this.roomWindow) entry.window = add(Service.ContactSensor, 'openWindow', names.roomWindow, !this.roomThermostat && !this.roomTemperature && !this.roomHumidity);
+      const fields = [
+        ...(entry.temperature || entry.thermostat ? ['temperature'] : []),
+        ...(entry.humidity || entry.thermostat ? ['humidity'] : []),
+        ...(entry.thermostat ? ['valve', 'target'] : []),
+      ];
+      if (fields.length && this.addEveHistory(acc, fields)) wanted.add(`${EVE_UUID.service}:`);
       for (const svc of [...acc.services]) {
         if (svc.UUID === Service.AccessoryInformation.UUID) continue;
         if (!wanted.has(`${svc.UUID}:${svc.subtype || ''}`)) acc.removeService(svc);
@@ -848,6 +898,19 @@ class TadoXPlatform {
 
       const offline = get(room, 'connection.state') !== 'CONNECTED';
       const hum = num(get(room, 'sensorDataPoints.humidity.percentage'));
+      const temp = num(get(room, 'sensorDataPoints.insideTemperature.value'));
+      if (!offline) {
+        this.sampleEve(id, {
+          temperature: temp,
+          humidity: hum,
+          valve: num(get(room, 'heatingPower.percentage')),
+          target: get(room, 'setting.power') === 'ON' ? num(get(room, 'setting.temperature.value')) : undefined,
+        });
+      }
+      if (entry.temperature) {
+        entry.temperature.updateCharacteristic(C.StatusFault, offline || temp === undefined ? 1 : 0);
+        if (temp !== undefined) entry.temperature.updateCharacteristic(C.CurrentTemperature, temp);
+      }
       if (entry.humidity) {
         entry.humidity.updateCharacteristic(C.StatusFault, offline || hum === undefined ? 1 : 0);
         if (hum !== undefined) entry.humidity.updateCharacteristic(C.CurrentRelativeHumidity, Math.min(100, Math.max(0, hum)));
@@ -855,7 +918,7 @@ class TadoXPlatform {
       if (this.roomBattery) {
         // tado only reports NORMAL / not normal: shown as HomeKit's low battery status, no fake percentage
         const low = this.lowBatteryRooms.get(room.id) === true ? 1 : 0;
-        for (const svc of [entry.humidity, entry.window]) if (svc) svc.updateCharacteristic(C.StatusLowBattery, low);
+        for (const svc of [entry.temperature, entry.humidity, entry.window]) if (svc) svc.updateCharacteristic(C.StatusLowBattery, low);
       }
       if (entry.thermostat) this.updateThermostat(entry.thermostat, room);
       if (entry.window) {
@@ -870,6 +933,7 @@ class TadoXPlatform {
       if (acc.context && acc.context.roomId != null && !seen.has(id)) {
         this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [acc]);
         this.cached.delete(id);
+        this.histories.delete(id);
         this.log.info('Removed a room accessory (room no longer in tado)');
       }
     }
@@ -878,6 +942,10 @@ class TadoXPlatform {
   // Short room summary for the log, without room names
   roomSummary(rooms) {
     const parts = [];
+    if (this.roomTemperature) {
+      const t = rooms.map((r) => num(get(r, 'sensorDataPoints.insideTemperature.value'))).filter((x) => x !== undefined);
+      if (t.length) parts.push(`temperature ${Math.min(...t)}-${Math.max(...t)} °C`);
+    }
     if (this.roomHumidity) {
       const h = rooms.map((r) => num(get(r, 'sensorDataPoints.humidity.percentage'))).filter((x) => x !== undefined);
       if (h.length) parts.push(`humidity ${Math.min(...h)}-${Math.max(...h)} %`);
@@ -951,6 +1019,9 @@ class TadoXPlatform {
     for (const s of this.enabled) {
       const value = s.read(data, this);
       this.update(s, this.services[s.key], value, offline);
+      if (!offline && value !== undefined && this.eveItems && this.eveItems.has(s.key)) {
+        this.sampleEve(this.eveItems.get(s.key), { temperature: s.kind === 'heater' ? value.current : value });
+      }
       const shown = value === undefined ? '?'
         : s.kind === 'heater' ? `${value.current}°/${value.setpoint}° ${value.off ? 'off' : value.heating ? 'heating' : 'idle'}`
           : value;
@@ -962,6 +1033,7 @@ class TadoXPlatform {
       const rs = this.roomSummary(data._rooms);
       if (rs) summary.push(rs);
     }
+    this.recordEveHistory();
     const line = summary.join(' | ');
     const changed = line !== this.lastSummary;
     this.lastSummary = line;
@@ -999,12 +1071,89 @@ class TadoXPlatform {
   setAllFault(fault) {
     const { Characteristic } = this.api.hap;
     for (const entry of this.roomServices.values()) {
-      for (const svc of [entry.humidity, entry.window]) if (svc) svc.updateCharacteristic(Characteristic.StatusFault, fault ? 1 : 0);
+      for (const svc of [entry.temperature, entry.humidity, entry.window]) if (svc) svc.updateCharacteristic(Characteristic.StatusFault, fault ? 1 : 0);
     }
     for (const s of this.enabled) {
       const svc = this.services[s.key];
       if (svc && s.kind !== 'switch' && s.kind !== 'heater') svc.updateCharacteristic(Characteristic.StatusFault, fault ? 1 : 0);
     }
+  }
+
+  // ---------- Eve history ----------
+
+  // The history is a bonus: whatever goes wrong with it is logged once and stays away from the readings
+  guardEve(fn, fallback) {
+    try {
+      return fn();
+    } catch (e) {
+      if (!this.eveWarned) this.log.warn(`Eve history problem, the rest of the plugin is not affected: ${e.message}`);
+      this.eveWarned = true;
+      return fallback;
+    }
+  }
+
+  loadEveHistory() {
+    const file = path.join(this.storage, EVE_FILE);
+    this.savedHistories = {};
+    this.eveSavedAt = Date.now();
+    if (!this.eveHistory) {
+      // Option off: do not leave readings of the home on the disk
+      fs.rmSync(file, { force: true });
+      return;
+    }
+    if (!fs.existsSync(file)) return;
+    try {
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (data && data.accessories && typeof data.accessories === 'object') this.savedHistories = data.accessories;
+    } catch (e) {
+      this.log.warn(`${EVE_FILE} cannot be read (${e.message}): the Eve history starts again from now.`);
+    }
+  }
+
+  saveEveHistory() {
+    if (!this.eveHistory) return;
+    const accessories = {};
+    // Not published yet (tado not read since the start): keep what was on the disk
+    for (const [id, saved] of Object.entries(this.savedHistories)) if (this.cached.has(id)) accessories[id] = saved;
+    for (const [id, { history }] of this.histories) if (this.cached.has(id)) accessories[id] = history;
+    this.eveSavedAt = Date.now();
+    this.writePrivateFile(EVE_FILE, { version: 1, accessories });
+  }
+
+  // Returns true when the accessory has a history service
+  addEveHistory(acc, fields) {
+    if (!this.eveHistory) return false;
+    return this.guardEve(() => {
+      const known = this.histories.get(acc.UUID);
+      if (known) return true;
+      const history = new EveHistory(fields, this.savedHistories[acc.UUID]);
+      const publish = attachHistory(this.api.hap, acc, history, (fn, fallback) => this.guardEve(fn, fallback));
+      this.histories.set(acc.UUID, { history, publish });
+      return true;
+    }, false);
+  }
+
+  sampleEve(accId, values) {
+    const h = this.histories.get(accId);
+    if (h) h.history.sample(values);
+  }
+
+  recordEveHistory() {
+    this.guardEve(() => {
+      if (!this.eveHistory) return;
+      // A reading may be repeated until the next two reads failed
+      const maxAge = 2 * this.pollSeconds * 1000 + EVE_TICK_MS;
+      for (const { history, publish } of this.histories.values()) if (history.record(maxAge)) publish();
+      if (Date.now() - this.eveSavedAt >= EVE_SAVE_MS) this.saveEveHistory();
+    });
+  }
+
+  // Eve needs the display unit on a temperature sensor to draw its graph
+  eveUnits(svc) {
+    if (!this.eveHistory) return;
+    const { TemperatureDisplayUnits: U } = this.api.hap.Characteristic;
+    if (!svc.testCharacteristic(U)) svc.addCharacteristic(U);
+    svc.getCharacteristic(U).updateValue(U.CELSIUS);
   }
 
   // ---------- Hot water heater tile ----------
