@@ -31,7 +31,7 @@ Matter brings your tado X rooms to Apple Home, but not the Heat Pump Optimizer X
 | Room humidity | ❌ | ❌ | ✅ |
 | Hot water | ❌ ([tado help](https://help.tado.com/en/articles/9240313-how-can-i-set-up-my-tado-x-devices-with-apple-home)) | ❌ | ✅ with a Heat Pump Optimizer X |
 | Heat pump heating | ❌ | ❌ | ✅ with a Heat Pump Optimizer X |
-| [Temperature history in the Eve app](#temperature-history-in-the-eve-app) | Not documented | ❌ | ✅ (optional, off by default) |
+| [Temperature history in the Eve app](#temperature-history-in-the-eve-app) | ❌ | ❌ | ✅ (optional, off by default) |
 
 [`homebridge-tado`](https://github.com/homebridge-plugins/homebridge-tado) is made for the earlier tado° devices and does not support tado X. If you have those, it is the one to use.
 
