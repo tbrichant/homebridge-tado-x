@@ -44,6 +44,10 @@ const MAX_LOGIN_ATTEMPTS = 3; // device login links shown per Homebridge start, 
 const CRASH_WINDOW_MS = 10 * 60 * 1000; // starts closer than this count as a restart loop
 const CRASH_FREE_STARTS = 3; // starts allowed in the window before the first read is delayed
 const CRASH_MAX_DELAY_MS = 30 * 60 * 1000;
+// A room missing from tado's answers is removed from HomeKit only after this long AND this many reads in a row:
+// removing an accessory also loses its room, scenes and automations in the Home app, for good
+const ROOM_MISSING_MS = 24 * 60 * 60 * 1000;
+const ROOM_MISSING_READS = 3;
 const HEAT_PUMP_404_LIMIT = 3; // consecutive "not found" answers before the heat pump items are stopped
 const REFRESH_RETRY_MIN_MS = 60 * 1000; // first wait after a failed token refresh, doubled each time
 const REFRESH_RETRY_MAX_MS = 30 * 60 * 1000;
@@ -387,6 +391,7 @@ class TadoXPlatform {
     this.roomsEnabled = this.roomTemperature || this.roomHumidity || this.roomWindow || this.roomThermostat;
     this.lowBatteryRooms = new Map(); // room id -> true when a device of the room reports a low battery
     this.devicesFetchedAt = 0;
+    this.missingReads = new Map(); // accessory UUID -> reads in a row without this room, since the start
     this.roomServices = new Map(); // room id -> { temperature, humidity, window, thermostat }
     this.needsRooms = this.enabled.some((s) => s.needsRooms) || this.roomsEnabled;
     // Only items of the Heat Pump Optimizer X read /heatPump: a tado X home without one uses rooms only
@@ -851,6 +856,8 @@ class TadoXPlatform {
         this.log.info('Added a room accessory');
       }
       acc.context.roomId = room.id;
+      delete acc.context.missingSince;
+      this.missingReads.delete(id);
       acc.getService(Service.AccessoryInformation)
         .setCharacteristic(C.Manufacturer, 'tado (unofficial)')
         .setCharacteristic(C.Model, 'tado X room')
@@ -928,15 +935,43 @@ class TadoXPlatform {
       }
     }
 
-    // Rooms that no longer exist in tado
+    const emptyAnswer = seen.size === 0;
+    if (emptyAnswer && !this.emptyRoomsWarned) this.log.warn('tado answered with no room at all: existing room accessories are kept, with a fault.');
+    this.emptyRoomsWarned = emptyAnswer;
     for (const [id, acc] of this.cached) {
-      if (acc.context && acc.context.roomId != null && !seen.has(id)) {
-        this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [acc]);
-        this.cached.delete(id);
-        this.histories.delete(id);
-        this.log.info('Removed a room accessory (room no longer in tado)');
+      if (acc.context && acc.context.roomId != null && !seen.has(id)) this.roomMissing(id, acc, emptyAnswer);
+    }
+  }
+
+  // A room is not in tado's answer: deleted by the user, or an incomplete answer. Show a fault and wait before removing it.
+  roomMissing(id, acc, emptyAnswer) {
+    const { Characteristic: C, uuid } = this.api.hap;
+    const { roomId } = acc.context;
+    const otherHome = id !== uuid.generate(`${UUID_PREFIX}-${this.homeId}-room-${roomId}`); // homeId was changed
+    if (!otherHome) {
+      // An empty answer proves nothing (a tado X home has at least one room): it never removes, nor counts
+      const reads = (this.missingReads.get(id) || 0) + (emptyAnswer ? 0 : 1);
+      this.missingReads.set(id, reads);
+      const now = Date.now();
+      // Kept in the accessory cache, so that restarts do not start the delay again
+      if (!emptyAnswer && !(acc.context.missingSince <= now)) acc.context.missingSince = now;
+      if (emptyAnswer || reads < ROOM_MISSING_READS || now - acc.context.missingSince < ROOM_MISSING_MS) {
+        if (!emptyAnswer && reads === 1) {
+          this.log.warn(`A room is missing from tado's answer: its accessory is kept, with a fault, and removed if this lasts ${ROOM_MISSING_MS / 3600000} h.`);
+        }
+        for (const svc of acc.services) if (svc.testCharacteristic(C.StatusFault)) svc.updateCharacteristic(C.StatusFault, 1);
+        return;
       }
     }
+    this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [acc]);
+    this.cached.delete(id);
+    this.histories.delete(id);
+    this.missingReads.delete(id);
+    if (!otherHome) {
+      this.roomServices.delete(roomId);
+      this.wiredThermostats.delete(roomId); // wired again if the room comes back
+    }
+    this.log.info(otherHome ? 'Removed a room accessory (from another tado home)' : 'Removed a room accessory (room no longer in tado)');
   }
 
   // Short room summary for the log, without room names
@@ -1004,7 +1039,10 @@ class TadoXPlatform {
           }
         }
       }
-      if (this.needsRooms) data._rooms = await this.apiGet('/homes/{homeId}/rooms');
+      if (this.needsRooms) {
+        data._rooms = await this.apiGet('/homes/{homeId}/rooms');
+        if (!Array.isArray(data._rooms)) throw new Error('unexpected answer from tado for the rooms');
+      }
     } catch (e) {
       this.log.error(`Read failed: ${e.message}`);
       this.setAllFault(true);

@@ -58,7 +58,7 @@ Only the latest release gets fixes, on a best-effort basis and without a guarant
 
 - **As few dependencies as possible, none today.** Every added package, with those it brings along, is code that runs next to the tado token and could be compromised. Small needs, such as the Eve history, are therefore written in the plugin itself.
 - **No install script.** Installing the plugin does not run any code of its own.
-- **Verifiable releases.** Since 0.18.1, versions are published from GitHub Actions, without a stored npm token, and with a provenance statement that links the package to its source code. The GitHub Actions used are pinned to an exact commit.
+- **Verifiable releases.** Since 0.18.1, versions are published from GitHub Actions, without a stored npm token, and with a provenance statement that links the package to its source code. The GitHub Actions used are pinned to an exact commit, and Node.js, with the npm that publishes, to an exact version.
 
 ### What the plugin does
 
@@ -88,7 +88,7 @@ Only the latest release gets fixes, on a best-effort basis and without a guarant
 
 - **Files only in the Homebridge storage folder:** the token, the schedule backup, the quota counter and, with `eveHistory`, the temperature history, all mode 600. Nothing is written anywhere else.
 - **Logs:** the home ID is not written in normal logs or in HomeKit serial numbers (except once, in clear, when the plugin looks up the homes of the account: see "Home ID lookup" in [Network and quota](#network-and-quota)). Discover mode output is redacted so it can be shared: everything under a sensitive key (names, identifiers, serial numbers, coordinates, network names, e-mails, tokens) is hidden whatever its type; other texts are hidden unless they look like a tado state value, a date or a version number, so unexpected fields are hidden rather than leaked; a last pass removes the home ID, serial numbers and e-mail addresses from the whole text. It is still the user's job to read it before sharing.
-- **Eve history is off by default.** It stays on the Homebridge machine, contains no room name, and is deleted when the option is turned off. Once enabled, anyone you share your Apple Home with can read it with the Eve app, and Eve keeps its own copy of what it has read. An error in this part is caught and does not stop the readings. A damaged history file is ignored.
+- **Eve history is off by default.** It stays on the Homebridge machine, contains no room name, and is deleted when the option is turned off (copies may remain in [Homebridge backups](#what-the-plugin-cannot-protect)). Once enabled, anyone you share your Apple Home with can read it with the Eve app, and Eve keeps its own copy of what it has read. An error in this part is caught and does not stop the readings. A damaged history file is ignored.
 
 #### Reliability and isolation
 
@@ -100,6 +100,7 @@ Only the latest release gets fixes, on a best-effort basis and without a guarant
 
 - **Other Homebridge plugins.** Most setups run all plugins as the same OS user, often in the same process. Any other plugin can read the token file. Child bridges separate processes but not the OS user, so they do not prevent this. Only install plugins you trust; real isolation needs a separate OS user or container.
 - **The Homebridge host.** Whoever controls the machine controls the token. Keep it patched and do not expose the Homebridge UI to the internet.
+- **Homebridge backups.** The Homebridge UI makes a backup of its storage folder every day and keeps it for 7 days. It contains the plugin's files: the tado token and, with `eveHistory`, the temperature history. A plugin cannot exclude its files. Treat backups like a password: do not share them, protect the folder they are copied to, and expect a deleted token or history to stay in them for up to 7 days (longer in the copies you made).
 - **HomeKit sharing.** Everyone in your Apple Home, guests included, plus Siri and automations, can use any switch this plugin exposes. HomeKit has no per-accessory permission. Enable only the controls you are comfortable sharing with them.
 - **tado itself.** The API is unofficial. Using it may conflict with tado's terms of use, and tado could block the client or the account. You use it at your own risk.
 - **Device login link in the log.** During authorisation, a one-time link and code appear in the Homebridge log for a few minutes. Someone who sees them could approve the plugin with *their own* tado account, and the plugin would then read their home instead of yours. It does not give them access to your account. If the log ever shows a home you do not recognise, delete the token file and authorise again. To limit this, a login link is only shown when Homebridge starts, at most 3 times. If tado refuses the authorisation while the plugin is running, no new link is written: the token file is deleted, the log asks you to restart Homebridge, and readings show a fault in HomeKit.

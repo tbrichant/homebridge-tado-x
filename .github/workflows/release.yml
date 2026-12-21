@@ -21,10 +21,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          # Exact version: its npm (11.21.3) publishes the package. "npm install -g npm@latest" would run code
+          # that nobody has checked, in the job allowed to publish. Trusted publishing needs npm 11.5.1 or later.
+          node-version: 24.24.0
           registry-url: https://registry.npmjs.org
-      - name: Update npm (trusted publishing needs 11.5.1 or later)
-        run: npm install -g npm@latest && npm --version
       - run: npm test
       - name: Check that the tag matches package.json
         run: |

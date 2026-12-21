@@ -385,7 +385,7 @@ test('room humidity and open window: one accessory per room, values and summary 
   assert.ok(!line.includes('Bedroom') && !line.includes('Bathroom'));
 });
 
-test('a room removed in tado removes its accessory; restart keeps room accessories', async () => {
+test('a room missing once is kept with a fault; restart keeps room accessories', async () => {
   const cfg = { ...base, dailyCallLimit: 1000, hotWater: { temperature: { enabled: false } }, rooms: { humidity: { enabled: true } } };
   const first = makePlatform(cfg);
   await first.platform.start();
@@ -400,7 +400,90 @@ test('a room removed in tado removes its accessory; restart keeps room accessori
   assert.strictEqual(removed.length, 0);
   second.state.rooms = second.state.rooms.slice(0, 1);
   await second.platform.poll();
+  assert.strictEqual(removed.length, 0);
+  const missing = accs.find((a) => a.context.roomId !== second.state.rooms[0].id);
+  assert.strictEqual(missing.services.find((s) => s.UUID === 'HumiditySensor').value('StatusFault'), 1);
+});
+
+// Drives syncRooms with a chosen clock, and records what is removed from HomeKit
+function roomClock(cfg = {}, opts) {
+  const ctx = makePlatform({ ...base, rooms: { humidity: { enabled: true } }, ...cfg }, opts);
+  const removed = [];
+  ctx.platform.api.unregisterPlatformAccessories = (a, b, x) => removed.push(...x);
+  const start = Date.now();
+  const sync = (hours, rooms) => {
+    const realNow = Date.now;
+    Date.now = () => start + hours * 3600000;
+    try { ctx.platform.syncRooms(rooms); } finally { Date.now = realNow; }
+  };
+  return { ...ctx, removed, sync };
+}
+
+test('an empty answer never removes a room, even for days', () => {
+  const { platform, state, removed, sync } = roomClock();
+  sync(0, state.rooms);
+  for (let h = 1; h < 100; h += 1) sync(h, h % 2 ? [] : [null, {}]);
+  assert.strictEqual(removed.length, 0);
+  assert.strictEqual(state.logs.filter((l) => l.msg.includes('no room at all')).length, 1);
+  sync(100, state.rooms.slice(0, 1)); // the empty answers did not count
+  assert.strictEqual(removed.length, 0);
+  sync(101, state.rooms);
+  for (const e of platform.roomServices.values()) assert.strictEqual(e.humidity.value('StatusFault'), 0);
+});
+
+test('a missing room is removed after 24 h and 3 reads in a row, not before', () => {
+  const { state, removed, sync } = roomClock();
+  const one = state.rooms.slice(0, 1);
+  sync(0, state.rooms);
+  sync(1, one); sync(2, one); sync(24, one);
+  assert.strictEqual(removed.length, 0); // 23 h
+  sync(24.5, state.rooms); // back: the delay starts again
+  sync(25, one); sync(50, one);
+  assert.strictEqual(removed.length, 0); // 25 h but 2 reads
+  sync(51, one);
   assert.strictEqual(removed.length, 1);
+});
+
+test('the 24 h delay survives a restart, the 3 reads do not', () => {
+  const first = roomClock();
+  const one = first.state.rooms.slice(0, 1);
+  first.sync(0, first.state.rooms);
+  first.sync(1, one);
+  const second = roomClock();
+  for (const a of first.state.registered.filter((x) => x.context.roomId != null)) second.platform.configureAccessory(a);
+  second.sync(26, one); second.sync(27, one);
+  assert.strictEqual(second.removed.length, 0);
+  second.sync(28, one);
+  assert.strictEqual(second.removed.length, 1);
+});
+
+test('rooms of another home are removed at once when homeId changes', () => {
+  const first = roomClock();
+  first.sync(0, first.state.rooms);
+  const second = roomClock({ homeId: '7654321' });
+  for (const a of first.state.registered.filter((x) => x.context.roomId != null)) second.platform.configureAccessory(a);
+  second.sync(0, second.state.rooms);
+  assert.strictEqual(second.removed.length, 2);
+  assert.strictEqual(second.platform.roomServices.size, 2);
+});
+
+test('a room removed then back in tado gets a working thermostat', () => {
+  const { platform, state, removed, sync } = roomClock({ rooms: { thermostats: { hidden: false, writable: true } } });
+  const one = state.rooms.slice(0, 1);
+  const { id } = state.rooms[1];
+  sync(0, state.rooms);
+  sync(1, one); sync(26, one); sync(27, one);
+  assert.strictEqual(removed.length, 1);
+  sync(28, state.rooms);
+  assert.strictEqual(typeof platform.roomServices.get(id).thermostat.getCharacteristic('TargetTemperature').setHandler, 'function');
+});
+
+test('an unusable answer for the rooms is a failed read', async () => {
+  const { platform, state, removed } = roomClock({}, { routes: (m, url) => (url.includes('/rooms') ? { status: 200, body: { error: 'x' } } : undefined) });
+  platform.syncRooms(state.rooms);
+  await platform.poll();
+  assert.strictEqual(removed.length, 0);
+  assert.ok(state.logs.some((l) => l.level === 'error' && l.msg.includes('unexpected answer')));
 });
 
 test('room accessories are removed when room options are turned off', () => {

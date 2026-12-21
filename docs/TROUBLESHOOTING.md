@@ -22,4 +22,4 @@ The plugin does not ask for your tado password. On first start it writes a link 
 
 The link is shown only when Homebridge starts, at most 3 times (each link is valid a few minutes, a new one every 15 min). After that, restart Homebridge to get a new one. If tado refuses the saved authorisation later (for example after a password change), the plugin does not write new links in the background: the readings show a fault in HomeKit and the log asks you to restart Homebridge.
 
-To revoke access: delete that file and restart Homebridge, then change your tado password if you suspect the token leaked.
+To revoke access: delete that file and restart Homebridge, then change your tado password if you suspect the token leaked. Homebridge backups contain this file too: do not share them.

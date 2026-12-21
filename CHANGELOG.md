@@ -4,6 +4,10 @@
 
 - **Temperature history in the Eve app** (`eveHistory`, off by default). Hot water, heat pump heating and room items keep about 4 weeks of readings, one point every 10 minutes, shown as graphs in Eve: temperature, plus humidity, setpoint and heating power for rooms when the matching items are enabled. No extra tado call and no new dependency. The readings stay on the Homebridge machine (`tado-x-eve-history.json`, mode 600); turning the option off deletes them.
 - **Room temperature sensors** (`rooms.temperature`, off by default), to get a temperature graph per room without showing the thermostat tiles.
+- **Fixed: an empty or incomplete answer from tado no longer removes rooms from HomeKit**, with their automations. A missing room is kept with a fault, and removed only after 24 hours and 3 reads in a row without it. An empty answer never removes a room.
+- Fixed: a thermostat tile works again when its room is removed from tado and comes back.
+- Releases: Node.js and npm are pinned to an exact version in the publishing job.
+- SECURITY.md: Homebridge backups contain the tado token and the Eve history.
 - README: new structure with a table of contents, clearer introduction, screenshots of the hot water tile and of the settings screen, badges.
 - README: comparison with Matter and `homebridge-tado`, FAQ. Setpoint, legionella and troubleshooting details moved to `docs/`.
 - SECURITY.md: table of contents, measures grouped by topic, direct link to report a vulnerability, new "Supply chain" section.
