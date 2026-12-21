@@ -6,6 +6,11 @@
 
 **See and control your tado° X heat pump in Apple Home.**
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/tbrichant/homebridge-tado-x/main/branding/hot-water-tile.png" alt="Hot water tile in the Apple Home app: set to 55 °C, tank at 48.5 °C, heating" width="280"><br>
+  <sub>The hot water tile in Apple Home (French interface): set to 55 °C, tank at 48.5 °C.</sub>
+</p>
+
 Matter brings your tado X rooms to Apple Home, but not the Heat Pump Optimizer X or room humidity. This plugin adds them: hot water temperature, heating status, boost, humidity, open windows and low batteries.
 
 ✓ No tado subscription needed &nbsp; ✓ Read-only by default &nbsp; ✓ Set up from the Homebridge UI
