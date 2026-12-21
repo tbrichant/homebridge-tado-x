@@ -72,8 +72,17 @@ class EveHistory {
     if (previous > nowS + CLOCK_JUMP_S) return false;
     this.refTime = saved.refTime;
     this.first = saved.first;
-    this.rows = saved.rows.map((row) => row.slice(0, FIELDS.length + 1));
+    // Measures turned off since then are erased too
+    this.rows = saved.rows.map((row) => this.row(row[0], (f, index) => row[index + 1]));
     return true;
+  }
+
+  // Only the measures the user enabled are kept: the others are null, in memory and in the file
+  row(time, valueOf) {
+    return [time, ...FIELDS.map((f, index) => {
+      const v = this.fields.some((x) => x.index === index) ? valueOf(f, index) : null;
+      return isNumber(v) ? v : null;
+    })];
   }
 
   toJSON() {
@@ -96,7 +105,7 @@ class EveHistory {
     const nowS = Math.round(now / 1000);
     if (this.lastTime > nowS + CLOCK_JUMP_S) this.reset(nowS); // the clock was wrong
     if (nowS < this.refTime || (this.rows.length && nowS - this.lastTime < MIN_INTERVAL_S)) return false;
-    const row = [nowS, ...FIELDS.map((f) => (isNumber(this.latest.values[f.key]) ? this.latest.values[f.key] : null))];
+    const row = this.row(nowS, (f) => this.latest.values[f.key]);
     if (!this.fields.some((f) => row[f.index + 1] !== null)) return false;
     this.rows.push(row);
     if (this.rows.length > MAX_ENTRIES - 1) {

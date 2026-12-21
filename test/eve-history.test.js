@@ -171,3 +171,18 @@ test('a damaged history file is reported and does not stop the plugin', () => {
   assert.ok(state.logs.some((l) => l.level === 'warn' && l.msg.includes(FILE)));
   assert.strictEqual(history(platform, HOT_WATER).rows.length, 0);
 });
+
+test('only enabled measures are written to the file; those turned off later are erased', async () => {
+  const { platform, storage, shutdown } = makePlatform({ ...base, rooms: { humidity: { enabled: true } } });
+  await platform.start();
+  shutdown();
+  const { accessories } = JSON.parse(fs.readFileSync(path.join(storage, FILE), 'utf8'));
+  const rooms = Object.entries(accessories).filter(([id]) => id.includes('-room-')).map(([, h]) => h.rows);
+  assert.strictEqual(rooms.length, 2);
+  for (const [[, temperature, humidity, valve, target]] of rooms) {
+    assert.deepStrictEqual([temperature, valve, target], [null, null, null]);
+    assert.strictEqual(typeof humidity, 'number');
+  }
+  const all = { refTime: T0 / 1000, first: 1, rows: [[T0 / 1000, 20, 50, 30, 21]] };
+  assert.deepStrictEqual(new EveHistory(['temperature'], all, T0).rows, [[T0 / 1000, 20, null, null, null]]);
+});
