@@ -95,6 +95,10 @@ sudo npm install -g homebridge-tado-x
 
 **2. First configuration.** Open the plugin settings. **Leave "tado home ID" empty**, keep the default items (the hot water temperature is enabled by default) or pick the ones you want, save and restart Homebridge.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/tbrichant/homebridge-tado-x/main/branding/config-screen.png" alt="Plugin settings in the Homebridge UI: tado home ID left empty, plugin name, default names, then the Hot water, Heating, Rooms, Layout and Advanced sections" width="480">
+</p>
+
 **3. Approve the plugin on tado.** Open the **Logs** page of the Homebridge UI. Between two lines of dashes you will see:
 
 ```
