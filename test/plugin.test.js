@@ -1038,3 +1038,75 @@ test('an unexpected error while finding the home is logged, never left unhandled
   assert.strictEqual(unhandled.length, 0);
   assert.ok(state.logs.some((l) => l.level === 'error' && l.msg.includes('Start failed: boom')));
 });
+
+// ---------- Pentest 0.19.1 ----------
+test('token requests never follow a redirect', async () => {
+  const { platform, state } = makePlatform(base);
+  const seen = [];
+  const realFetch = global.fetch;
+  global.fetch = async (url, opt = {}) => { seen.push({ url: String(url), redirect: opt.redirect }); return realFetch(url, opt); };
+  try { await platform.apiGet('/homes/{homeId}/heatPump'); } finally { global.fetch = realFetch; }
+  assert.ok(seen.some((c) => c.url.endsWith('/oauth2/token')));
+  assert.ok(seen.length >= 2 && seen.every((c) => c.redirect === 'error'), JSON.stringify(seen));
+  assert.ok(state.calls.length >= 2);
+});
+
+test('hot water setpoint changed again during a write: the second value is sent too', async (t) => {
+  let release;
+  const { platform, state, Characteristic } = makePlatform({ ...base, hotWater: { heater: { enabled: true, setpointWritable: true } } });
+  await platform.ensureToken(); // the fake token server waits on a real timer
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  // Slow down the first PUT
+  const realFetch = global.fetch;
+  let first = true;
+  global.fetch = async (url, opt = {}) => {
+    if (opt.method === 'PUT' && first) { first = false; await new Promise((r) => { release = r; }); }
+    return realFetch(url, opt);
+  };
+  const thr = platform.services.dhwHeater.getCharacteristic(Characteristic.HeatingThresholdTemperature);
+  thr.setHandler(52);
+  t.mock.timers.tick(2000);
+  for (let i = 0; i < 20 && !release; i += 1) await new Promise((r) => setImmediate(r));
+  assert.ok(release, 'first PUT started');
+  thr.setHandler(55); // asked while 52 is being sent
+  release(); // 52 finishes before the 2 s of 55 are over
+  for (let i = 0; i < 20; i += 1) await new Promise((r) => setImmediate(r));
+  t.mock.timers.tick(2000);
+  for (let i = 0; i < 40 && state.puts.length < 2; i += 1) await new Promise((r) => setImmediate(r));
+  global.fetch = realFetch;
+  assert.deepStrictEqual(state.puts.map((p) => p.targetSetpointValue.value), ['52', '55']);
+  assert.ok(!state.logs.some((l) => l.msg.includes('not changed')), JSON.stringify(state.logs.filter((l) => l.level === 'error')));
+  assert.strictEqual(platform.pendingSetpoint, null);
+});
+
+test('empty homeId: a tado error at start is tried again later', async (t) => {
+  let fails = 1;
+  const { platform, state } = makePlatform({ platform: 'TadoX' }, {
+    routes: (m, url) => {
+      if (!url.startsWith('https://my.tado.com/api/v2/me')) return undefined;
+      if (fails > 0) { fails -= 1; return { status: 503, body: {} }; }
+      return { status: 200, body: { homes: [{ id: 111, name: 'Maison' }] } };
+    },
+  });
+  let started = 0;
+  platform.start = async () => { started += 1; };
+  await platform.ensureToken(); // the fake token server waits on a real timer
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await platform.autoStart();
+  assert.ok(state.logs.some((l) => l.msg.includes('Next try in 5 min')));
+  assert.strictEqual(started, 0);
+  t.mock.timers.tick(5 * 60 * 1000);
+  for (let i = 0; i < 20 && !started; i += 1) await new Promise((r) => setImmediate(r));
+  assert.strictEqual(started, 1);
+  assert.strictEqual(platform.homeId, '111');
+});
+
+test('setpoint in "current" mode: the block is read again just before writing', async () => {
+  const { platform, state } = makePlatform({ ...base, hotWater: { heater: { enabled: true, setpointWritable: true } } });
+  platform.heaterState = { blockType: 'TARGET' }; // old reading
+  state.heatPump.domesticHotWater.currentBlockSetpoint = { setpointType: 'FALLBACK', setpointValue: { valueType: 'TEMPERATURE_C', value: '45.0' } };
+  await platform.writeSetpoint(48);
+  assert.strictEqual(state.puts.length, 1);
+  assert.strictEqual(state.puts[0].fallbackSetpointValue.value, '48');
+  assert.strictEqual(state.puts[0].targetSetpointValue.value, fixture('domesticHotWater.json').schedule.targetSetpointValue.value);
+});

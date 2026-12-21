@@ -9,6 +9,13 @@ Eve history:
 - Fixed: a clock more than an hour late, or a damaged file, no longer erases the previous history silently. A copy is kept (`tado-x-eve-history.old-1.json`, up to 5) and the log says so.
 - README: screenshot of the history in Eve.
 
+Fixes from a security review:
+
+- Requests to tado no longer follow redirects, so the tado token can never be sent to another address.
+- Fixed: changing the hot water setpoint again while the previous value was being sent lost the new value ("null °C is outside the allowed range"). Values are now sent one after the other.
+- Fixed: with an empty "tado home ID", a single tado or network error at start left the plugin stopped. The lookup is now tried again after 5, 10, 20, then every 30 minutes.
+- Fixed: in "current" setpoint mode, the choice between the normal and the reduced setpoint came from the last reading, which could be 20 minutes old. The current block is now read again just before writing (one more tado call per change).
+
 Also: no more HomeKit warnings in the debug log when the hot water and heating tiles are created.
 
 ## 0.19.0

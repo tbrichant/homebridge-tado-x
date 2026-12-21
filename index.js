@@ -41,6 +41,8 @@ const SETPOINT_ABSOLUTE_MIN = 45; // legionella: never go below, even if configu
 const SETPOINT_DEFAULT_MIN = 45;
 const SETPOINT_MAX = 65; // tado capability for domestic hot water
 const LOGIN_RETRY_MS = 15 * 60 * 1000;
+const HOME_RETRY_MS = 5 * 60 * 1000; // home lookup failed (tado or network): first new try
+const HOME_RETRY_MAX_MS = 30 * 60 * 1000;
 const MAX_LOGIN_ATTEMPTS = 3; // device login links shown per Homebridge start, then the plugin waits for a restart
 const CRASH_WINDOW_MS = 10 * 60 * 1000; // starts closer than this count as a restart loop
 const CRASH_FREE_STARTS = 3; // starts allowed in the window before the first read is delayed
@@ -496,7 +498,7 @@ class TadoXPlatform {
         signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
         redirect: 'error',
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
       const me = await res.json();
       // Only the home ids and names are used; nothing else from the account is logged or kept
       homes = (Array.isArray(me && me.homes) ? me.homes : []).filter((h) => h && /^\d+$/.test(String(h.id)));
@@ -509,6 +511,16 @@ class TadoXPlatform {
         return undefined;
       }
       this.log.error(`Could not list your tado homes (${e.message}).`);
+      if (!this.authStopped && !(e.status >= 400 && e.status < 500)) {
+        // tado or the network failed: try again later (5, 10, 20, 30 min...)
+        this.homeLookupFailures = (this.homeLookupFailures || 0) + 1;
+        const delay = Math.min(HOME_RETRY_MAX_MS, HOME_RETRY_MS * 2 ** (this.homeLookupFailures - 1));
+        this.log.warn(`Next try in ${Math.round(delay / 60000)} min. You can also set "tado home ID" in the plugin settings.`);
+        setTimeout(() => {
+          this.autoStart().catch((err) => this.log.error(`Start failed: ${err.message}`));
+        }, delay);
+        return undefined;
+      }
       homes = [];
     }
     if (homes.length === 1) {
@@ -1427,17 +1439,21 @@ class TadoXPlatform {
   queueSetpoint(value) {
     this.assertPerm('hotWaterSetpoint');
     this.log.info(`HomeKit asks for a hot water setpoint of ${value} °C (sent in 2 s if unchanged)`);
-    this.pendingSetpoint = Math.round(value);
+    const v = Math.round(value);
+    this.pendingSetpoint = v;
     clearTimeout(this.setpointTimer);
-    this.setpointTimer = setTimeout(() => {
-      const v = this.pendingSetpoint;
-      this.writeSetpoint(v)
+    const timer = setTimeout(() => {
+      // One write at a time: a new value waits for the previous write to finish
+      this.setpointChain = (this.setpointChain || Promise.resolve())
+        .then(() => this.writeSetpoint(v))
         .catch((e) => this.log.error(`Hot water setpoint not changed: ${e.message}`))
         .finally(() => {
-          this.pendingSetpoint = null;
+          // A newer value asked meanwhile stays pending
+          if (this.setpointTimer === timer) this.pendingSetpoint = null;
           setTimeout(() => this.poll(), 5000);
         });
     }, 2000);
+    this.setpointTimer = timer;
   }
 
   // tado changes the setpoint by receiving the whole weekly hot water schedule back
@@ -1457,7 +1473,14 @@ class TadoXPlatform {
     // Keep a copy of the schedule as it was, to restore it by hand if needed
     this.writePrivateFile(SCHEDULE_BACKUP_FILE, { savedAt: new Date().toISOString(), schedule });
 
-    const blockType = mode === 'target' ? 'TARGET' : (this.heaterState?.blockType || 'TARGET');
+    let blockType = 'TARGET';
+    if (mode === 'current') {
+      // The last reading can be old: read the current block (normal or reduced) again just before writing
+      const hp = await this.apiGet(ENDPOINT);
+      const type = get(hp, 'domesticHotWater.currentBlockSetpoint.setpointType');
+      if (type !== 'TARGET' && type !== 'FALLBACK') throw new Error('current hot water block unknown, nothing sent');
+      blockType = type;
+    }
     const field = blockType === 'FALLBACK' ? 'fallbackSetpointValue' : 'targetSetpointValue';
     const before = schedule[field].value;
     const updated = { ...schedule, [field]: { valueType: 'TEMPERATURE_C', value: String(value) } };
@@ -1505,6 +1528,7 @@ class TadoXPlatform {
       headers: { Authorization: `Bearer ${this.accessToken}`, 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+      redirect: 'error', // never send the token to another address
     });
 
     this.readRateLimit(res.headers.get('ratelimit'));
@@ -1705,6 +1729,7 @@ class TadoXPlatform {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams(params),
       signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+      redirect: 'error', // never send the refresh token to another address
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
