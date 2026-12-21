@@ -285,6 +285,11 @@ Depending on your iOS version, the Home app shows grouped items inside the tile 
 
 Turn on **Temperature history in the Eve app** in the **Advanced** section of the settings (`eveHistory`, off by default) to get graphs in the free [Eve](https://www.evehome.com) app. The Home app does not show them.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/tbrichant/homebridge-tado-x/main/branding/eve-history.png" alt="Hot water temperature graph in the Eve app: 44.2 °C, first readings on the right" width="480"><br>
+  <sub>Hot water temperature in Eve (French interface), just after turning the option on: the graph fills up from there.</sub>
+</p>
+
 - **What is recorded:** the temperature of the hot water and heating items, and for rooms what you enabled: temperature (`rooms.temperature`), humidity (`rooms.humidity`), or both plus the setpoint and heating power with the thermostat tiles.
 - **One history per accessory.** When items are grouped in a tile, the tile's temperature is recorded. Use `"separate": true` to give a setpoint its own graph.
 - **One point every 10 minutes, about 4 weeks.** It starts when you turn the option on: past tado data is not imported. No extra tado call is made. If `pollSeconds` is above 600, the last reading is repeated between two reads and the graph looks like steps.
