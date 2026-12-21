@@ -23,11 +23,16 @@ Matter brings your tado X rooms to Apple Home, but not the Heat Pump Optimizer X
 
 *Unofficial plugin, not affiliated with tado GmbH. [Know the limits](#limits).*
 
-## Why
+## Why this plugin
 
-This plugin started with one need: getting the data of the **tado° Heat Pump Optimizer X** into HomeKit. The optimizer does not appear in the Apple Home app, since only tado X room devices reach it through Matter, and `homebridge-tado` does not support tado X. Hot water temperature, tank status and heat pump activity were only visible in the tado app.
+| In Apple Home, with tado X devices | Matter (built into tado X) | `homebridge-tado` | This plugin |
+|---|---|---|---|
+| Room thermostats | ✅ | ❌ | ✅ (hidden by default, Matter already does it) |
+| Room humidity | ❌ | ❌ | ✅ |
+| Hot water | ❌ ([tado help](https://help.tado.com/en/articles/9240313-how-can-i-set-up-my-tado-x-devices-with-apple-home)) | ❌ | ✅ with a Heat Pump Optimizer X |
+| Heat pump heating | ❌ | ❌ | ✅ with a Heat Pump Optimizer X |
 
-Once the plugin could talk to the tado X API, it was easy to add what Matter does not bring to HomeKit: room humidity (Apple Home does not display it), open windows, low batteries and the home boost. The room thermostat tiles, which Matter already brings to HomeKit, were added simply because the data was there. They are hidden by default.
+[`homebridge-tado`](https://github.com/homebridge-plugins/homebridge-tado) is made for the earlier tado° devices and does not support tado X. If you have those, it is the one to use.
 
 ## Supported devices
 
@@ -122,7 +127,7 @@ Open the link on any device (phone, computer), sign in to your tado account and 
   Using your tado home (homeId 1234567). Setting "tado home ID" is optional with a single home.
   ```
 
-- **Several homes:** the log lists them with their ID and name. Copy the ID of the one you want into **tado home ID**, save and restart. You do not need to approve again: the authorisation is kept (see [First start: authorisation](#first-start-authorisation)).
+- **Several homes:** the log lists them with their ID and name. Copy the ID of the one you want into **tado home ID**, save and restart. You do not need to approve again: the authorisation is kept (see [Authorisation](https://github.com/tbrichant/homebridge-tado-x/blob/main/docs/TROUBLESHOOTING.md#authorisation)).
 
   ```
   Your tado account has several homes. Choose one:
@@ -130,19 +135,9 @@ Open the link on any device (phone, computer), sign in to your tado account and 
     homeId 7654321  Holiday house
   ```
 
-If tado does not answer the lookup, the log says so; find the home ID by hand: open [app.tado.com](https://app.tado.com) in a browser, open the developer tools (**Network** tab), reload the page and look for a request to `hops.tado.com/homes/<number>/…`. That number is your home ID.
-
 **5. Check.** The accessories appear in the Home app. Everything is **read-only** until you enable a switch or a tile's "can be changed from HomeKit" option. To see the readings in the log, set `logReadings` to `changes`.
 
-**Common log messages**
-
-| Message | Meaning |
-|---|---|
-| `Read failed: cannot reach…` / `cannot resolve…` / `did not answer within 15 s` | tado cannot be reached from the Homebridge machine (no internet, DNS, tado down). The message says what to check; readings resume by themselves. `secure connection … refused` usually means a wrong date and time on the machine, or a proxy that inspects HTTPS. |
-| `waiting for authorisation` | The tado link has not been approved yet. Look for the link higher in the log. |
-| `tado refused the saved authorisation` | The authorisation was revoked (for example after a tado password change). Restart Homebridge and approve the new link. |
-| `dailyCallLimit reached` / `reads paused` | The daily tado quota is protected; readings resume automatically. |
-| `"homeId" is not a number` | Only digits go in "tado home ID". |
+**Something wrong?** See [Authorisation and troubleshooting](https://github.com/tbrichant/homebridge-tado-x/blob/main/docs/TROUBLESHOOTING.md): log messages explained, finding the home ID by hand, revoking access.
 
 ## Configuration
 
@@ -181,50 +176,33 @@ Full example, with writes:
 }
 ```
 
+> [!WARNING]
+> **Legionella: be careful with the hot water setpoint.** Legionella bacteria multiply between about 20 and 45 °C and can cause a serious pneumonia. The plugin never sends a setpoint below **45 °C**. Keep the anti-legionella cycle of your heat pump enabled, and remember that switching hot water off can leave the tank cold for a long time. [Read more](https://github.com/tbrichant/homebridge-tado-x/blob/main/docs/HOT-WATER.md#legionella).
+
 | Option | Default | Notes |
 |---|---|---|
 | `homeId` | optional with one home | Your tado home ID (digits). Leave it empty if your tado account has a single home: the plugin finds and uses it at each start (one extra API call per start). Required if the account has several homes: the log lists them. See [Getting started](#getting-started). |
 | `language` | `en` | Default names: `en` or `fr`. Every name can be overridden. |
 | `pollSeconds` | `1200` | Raised automatically if it does not fit in `dailyCallLimit`. |
 | `dailyCallLimit` | `90` | Hard limit enforced by the plugin, kept across restarts and reset when tado refills the quota. tado allows 100 requests/day without subscription, 20 000/day with Auto-Assist or AI Assist. |
-| `hotWater.heater.setpointWritable` | `false` | The hot water tile may change the setpoint. |
+| `hotWater.heater.setpointWritable` | `false` | The hot water tile may change the setpoint. See [how it is changed](https://github.com/tbrichant/homebridge-tado-x/blob/main/docs/HOT-WATER.md#how-the-setpoint-is-changed). |
 | `hotWater.heater.powerWritable` | `false` | The hot water tile's on/off button may be used. |
 | `heating.heater.writable` | `false` | The heating tile may change the heating setpoint and turn heating off. |
 | `rooms.thermostats.writable` | `false` | Room thermostat tiles may change temperature and mode. |
 | `hotWater.heater.setpointEdit` | `current` | `current` changes the setpoint of the running block (normal or reduced), `target` always changes the normal one. |
-| `hotWater.heater.minSetpoint` | `45` | Lowest setpoint HomeKit may send. Cannot be set below 45 °C, see [Legionella](#legionella). |
+| `hotWater.heater.minSetpoint` | `45` | Lowest setpoint HomeKit may send. Cannot be set below 45 °C, see [Legionella](https://github.com/tbrichant/homebridge-tado-x/blob/main/docs/HOT-WATER.md#legionella). |
 | `logReadings` | `none` | Readings in the log: `none`, `changes` (only when a value changes) or `all` (every read). Commands, warnings and errors are always logged. |
 | `discover` | `false` | Logs the raw API responses (heat pump, rooms, devices) and stops. The output is redacted so it can be shared: identifiers, names, serial numbers, coordinates and free texts are hidden; states (`CONNECTED`, `NORMAL`…), device types, temperatures, dates and firmware versions are kept. Read it before sharing anyway. |
 
-## First start: authorisation
+## FAQ
 
-The plugin does not ask for your tado password. On first start it writes a link like `https://login.tado.com/oauth2/device?user_code=XXXXXX` in the Homebridge log. Open it, sign in to tado and approve. The plugin then keeps a refresh token in `tado-x-token.json` in the Homebridge storage folder (permissions 600).
+**Do I need a tado subscription?** No. The default settings fit in the 100 requests per day that tado allows without one.
 
-The link is shown only when Homebridge starts, at most 3 times (each link is valid a few minutes, a new one every 15 min). After that, restart Homebridge to get a new one. If tado refuses the saved authorisation later (for example after a password change), the plugin does not write new links in the background: the readings show a fault in HomeKit and the log asks you to restart Homebridge.
+**Is my tado password stored?** No, the plugin never sees it: you sign in on tado's own page. It keeps an authorisation token in the Homebridge storage folder, which other Homebridge plugins could read. See [SECURITY.md](SECURITY.md).
 
-To revoke access: delete that file and restart Homebridge, then change your tado password if you suspect the token leaked.
+**Can I use it together with Matter?** Yes. Keep your rooms in Matter and use this plugin for the rest. Its room thermostat tiles are hidden by default, so nothing appears twice.
 
-## How the setpoint is changed
-
-tado has no "set hot water setpoint" call for heat pumps. The tado web app sends the whole weekly hot water schedule back with the new value, and the plugin does the same:
-
-1. reads the current schedule,
-2. checks its structure (7 days, 24 h each, both setpoints present) and refuses to send anything if it looks unexpected,
-3. saves it to `tado-x-schedule-backup.json`,
-4. sends it back with only the setpoint changed.
-
-Your time blocks are never modified. Still, take a screenshot of your hot water schedule in the tado app before enabling writes.
-
-## Legionella
-
-Legionella bacteria live in water and multiply between about 20 and 45 °C; they do not survive above 60 °C. Breathing in droplets of contaminated water (a shower, for instance) can cause Legionnaires' disease, a serious pneumonia. Health and safety guidance such as the UK HSE's recommends storing hot water at 60 °C or more and distributing it at 50 °C or more ([HSE: Managing legionella in hot and cold water systems](https://www.hse.gov.uk/healthservices/legionella.htm)).
-
-A heat pump often stores hot water lower than that to save energy, and relies on a periodic anti-legionella cycle that heats the tank to 60 °C or more. For that reason the plugin:
-
-- **never sends a hot water setpoint below 45 °C**, the top of the growth range. `minSetpoint` can be raised but not lowered below 45 °C; a lower value in the config is raised to 45 °C with a warning;
-- does not touch the anti-legionella cycle, which stays under the control of the heat pump and tado.
-
-Keep the anti-legionella cycle of your heat pump enabled, especially if your normal setpoint is below 60 °C, and remember that the hot water "off" switch, if you enable it, can leave the tank cold for a long time.
+**Why are readings up to 20 minutes old?** To stay within those 100 requests per day. If you show both heat pump and room items, each reading takes two requests and the delay becomes 36 minutes. With Auto-Assist or AI Assist (20 000 requests per day), you can set `dailyCallLimit` to `18000` and `pollSeconds` to `300` for a reading every 5 minutes. Changes you make from Apple Home are sent right away.
 
 ## Limits
 

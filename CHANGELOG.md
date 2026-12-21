@@ -5,6 +5,7 @@
 Documentation only, no change in the plugin itself.
 
 - README: clearer introduction, screenshots of the hot water tile and of the settings screen, badges.
+- README: comparison with Matter and `homebridge-tado`, FAQ. Setpoint, legionella and troubleshooting details moved to `docs/`.
 - npm: shorter description, more keywords.
 
 ## 0.18.2
