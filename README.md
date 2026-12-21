@@ -4,15 +4,13 @@
 
 # homebridge-tado-x
 
-HomeKit sensors and controls for **tado° X** devices (the tado X generation):
+**See and control your tado° X heat pump in Apple Home.**
 
-- **Heat Pump Optimizer X**: hot water temperature, setpoints, tank status, boost, hot water and heat pump heating tiles;
-- **tado X rooms** (Smart Radiator Thermostat X, Smart Thermostat X…): room humidity, open windows, low batteries, room thermostat tiles and a home boost.
+Matter brings your tado X rooms to Apple Home, but not the Heat Pump Optimizer X or room humidity. This plugin adds them: hot water temperature, heating status, boost, humidity, open windows and low batteries.
 
-> [!WARNING]
-> **Unofficial.** This plugin talks to `hops.tado.com`, an undocumented API used by the tado web app. It is not affiliated with, endorsed by or supported by tado GmbH. tado can change or block this API at any time, and the plugin will stop working.
->
-> **Read-only by default.** Nothing can be changed from HomeKit until you enable a switch or a tile's "can be changed from HomeKit" option. Writing has been tested on one installation only (Homebridge 2.5.0 on macOS, Node.js 24.22.2). Read [SECURITY.md](SECURITY.md) first.
+✓ No tado subscription needed &nbsp; ✓ Read-only by default &nbsp; ✓ Set up from the Homebridge UI
+
+*Unofficial plugin, not affiliated with tado GmbH. [Know the limits](#limits).*
 
 ## Why
 
@@ -74,6 +72,11 @@ Like the Daikin Cloud plugin, items are grouped:
 - `"separate": true` on any item keeps it as its own accessory (e.g. to put it in another room).
 
 Depending on your iOS version, the Home app shows grouped items inside the tile or offers "Show as separate tiles" in the accessory settings.
+
+> [!WARNING]
+> **Unofficial.** This plugin talks to `hops.tado.com`, an undocumented API used by the tado web app. It is not affiliated with, endorsed by or supported by tado GmbH. tado can change or block this API at any time, and the plugin will stop working.
+>
+> **Read-only by default.** Nothing can be changed from HomeKit until you enable a switch or a tile's "can be changed from HomeKit" option. Writing has been tested on one installation only (Homebridge 2.5.0 on macOS, Node.js 24.22.2). Read [SECURITY.md](SECURITY.md) first.
 
 ## Getting started
 
