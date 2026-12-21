@@ -44,7 +44,9 @@ class EveHistory {
     this.setFields(keys);
     this.cursor = 0; // next address to send, 0 = no transfer
     this.latest = null; // last reading, not recorded yet
-    if (!this.restore(saved, Math.round(now / 1000))) this.reset(Math.round(now / 1000));
+    const restored = this.restore(saved, Math.round(now / 1000));
+    if (!restored) this.reset(Math.round(now / 1000));
+    this.rejected = Boolean(saved) && !restored; // a saved history exists but cannot be continued
   }
 
   setFields(keys) {
@@ -89,6 +91,9 @@ class EveHistory {
     return { refTime: this.refTime, first: this.first, rows: this.rows };
   }
 
+  // The last entry is more than an hour in the future: the clock is late now, or was fast before
+  isAhead(now = Date.now()) { return this.lastTime > Math.round(now / 1000) + CLOCK_JUMP_S; }
+
   get last() { return this.first + this.rows.length; }
 
   get lastTime() { return this.rows.length ? this.rows[this.rows.length - 1][0] : 0; }
@@ -103,7 +108,7 @@ class EveHistory {
   record(maxAgeMs, now = Date.now()) {
     if (!this.latest || now - this.latest.at > maxAgeMs) return false;
     const nowS = Math.round(now / 1000);
-    if (this.lastTime > nowS + CLOCK_JUMP_S) this.reset(nowS); // the clock was wrong
+    if (this.isAhead(now)) this.reset(nowS); // the clock was wrong
     if (nowS < this.refTime || (this.rows.length && nowS - this.lastTime < MIN_INTERVAL_S)) return false;
     const row = this.row(nowS, (f) => this.latest.values[f.key]);
     if (!this.fields.some((f) => row[f.index + 1] !== null)) return false;

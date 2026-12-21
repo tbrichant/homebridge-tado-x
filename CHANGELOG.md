@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.19.1
+
+Eve history:
+
+- The settings screen now says that anyone you share your Apple Home with can see the history in Eve, and may guess when your home is empty.
+- Fixed: an error on one accessory no longer stops the recording of the others, nor the backup of the history on disk.
+- Fixed: a clock more than an hour late, or a damaged file, no longer erases the previous history silently. A copy is kept (`tado-x-eve-history.old-1.json`, up to 5) and the log says so.
+- README: screenshot of the history in Eve.
+
 ## 0.19.0
 
 - **Temperature history in the Eve app** (`eveHistory`, off by default). Hot water, heat pump heating and room items keep about 4 weeks of readings, one point every 10 minutes, shown as graphs in Eve: temperature, plus humidity, setpoint and heating power for rooms when the matching items are enabled. No extra tado call and no new dependency. The readings stay on the Homebridge machine (`tado-x-eve-history.json`, mode 600); turning the option off deletes them.

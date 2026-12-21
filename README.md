@@ -294,7 +294,9 @@ Turn on **Temperature history in the Eve app** in the **Advanced** section of th
 - **One history per accessory.** When items are grouped in a tile, the tile's temperature is recorded. Use `"separate": true` to give a setpoint its own graph.
 - **One point every 10 minutes, about 4 weeks.** It starts when you turn the option on: past tado data is not imported. No extra tado call is made. If `pollSeconds` is above 600, the last reading is repeated between two reads and the graph looks like steps.
 - **Holes are real:** when tado cannot be read or a room is offline, nothing is recorded.
-- The history is saved every hour and when Homebridge stops, in `tado-x-eve-history.json`. After a crash, up to one hour can be missing. **Turning the option off deletes the file**, but Homebridge backups may keep a copy for 7 days.
+- **Who can see it:** anyone you share your Apple Home with can open these graphs in Eve. Several days of lower heating can show that your home is empty.
+- **Wrong clock or damaged file:** if the clock of the machine is more than an hour late (a Raspberry Pi after a power cut, for example) or the file cannot be read, the history starts again. The previous one is kept in `tado-x-eve-history.old-1.json` (up to 5 copies) and the log says so. To recover it: set the clock, stop Homebridge, rename the copy to `tado-x-eve-history.json`, start Homebridge.
+- The history is saved every hour and when Homebridge stops, in `tado-x-eve-history.json`. After a crash, up to one hour can be missing. **Turning the option off deletes the file and these copies**, but Homebridge backups may keep a copy for 7 days.
 
 Eve does not publish this format, so an Eve update could break the graphs. The rest of the plugin would not be affected.
 

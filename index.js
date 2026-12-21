@@ -30,6 +30,7 @@ const TOKEN_FILE = 'tado-x-token.json';
 const SCHEDULE_BACKUP_FILE = 'tado-x-schedule-backup.json';
 const QUOTA_FILE = 'tado-x-quota.json'; // call counter and recent starts, survives restarts
 const EVE_FILE = 'tado-x-eve-history.json'; // only with eveHistory
+const EVE_OLD_MAX = 5; // copies kept when a history cannot be continued: tado-x-eve-history.old-1.json...
 const EVE_TICK_MS = 60 * 1000;
 const EVE_SAVE_MS = 60 * 60 * 1000; // written hourly and at shutdown, to spare SD cards
 
@@ -1120,12 +1121,17 @@ class TadoXPlatform {
   // ---------- Eve history ----------
 
   // The history is a bonus: whatever goes wrong with it is logged once and stays away from the readings
-  guardEve(fn, fallback) {
+  // (once per accessory when accId is given)
+  guardEve(fn, fallback, accId = '') {
     try {
       return fn();
     } catch (e) {
-      if (!this.eveWarned) this.log.warn(`Eve history problem, the rest of the plugin is not affected: ${e.message}`);
-      this.eveWarned = true;
+      this.eveWarned ??= new Set();
+      if (!this.eveWarned.has(accId)) {
+        this.log.warn(`Eve history problem${accId ? ' on one accessory, the others' : ', the rest of the plugin'} `
+          + `${accId ? 'and the readings are' : 'is'} not affected: ${e.message}`);
+      }
+      this.eveWarned.add(accId);
       return fallback;
     }
   }
@@ -1137,15 +1143,38 @@ class TadoXPlatform {
     if (!this.eveHistory) {
       // Option off: do not leave readings of the home on the disk
       fs.rmSync(file, { force: true });
+      for (const old of this.oldEveFiles()) fs.rmSync(old, { force: true });
       return;
     }
     if (!fs.existsSync(file)) return;
     try {
       const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (data && data.accessories && typeof data.accessories === 'object') this.savedHistories = data.accessories;
+      if (!data || !data.accessories || typeof data.accessories !== 'object') throw new Error('unexpected content');
+      this.savedHistories = data.accessories;
     } catch (e) {
-      this.log.warn(`${EVE_FILE} cannot be read (${e.message}): the Eve history starts again from now.`);
+      this.keepOldEveHistory(`${EVE_FILE} cannot be read (${e.message})`);
     }
+  }
+
+  oldEveFiles() {
+    return Array.from({ length: EVE_OLD_MAX }, (_, i) => path.join(this.storage, EVE_FILE.replace('.json', `.old-${i + 1}.json`)));
+  }
+
+  // The history starts again: copy the file before it is overwritten, so that it can be recovered.
+  // Earlier copies are never replaced, they may be the good ones.
+  keepOldEveHistory(reason) {
+    const free = this.oldEveFiles().find((f) => !fs.existsSync(f));
+    let kept = `not copied, there are already ${EVE_OLD_MAX} copies (${EVE_FILE.replace('.json', '.old-*.json')})`;
+    if (free) {
+      try {
+        fs.copyFileSync(path.join(this.storage, EVE_FILE), free, fs.constants.COPYFILE_EXCL);
+        fs.chmodSync(free, 0o600);
+        kept = `kept in ${path.basename(free)}`;
+      } catch (e) {
+        kept = `could not be copied (${e.message})`;
+      }
+    }
+    this.log.warn(`${reason}: the Eve history starts again from now. The previous one is ${kept}.`);
   }
 
   saveEveHistory() {
@@ -1165,10 +1194,14 @@ class TadoXPlatform {
       const known = this.histories.get(acc.UUID);
       if (known) return true;
       const history = new EveHistory(fields, this.savedHistories[acc.UUID]);
-      const publish = attachHistory(this.api.hap, acc, history, (fn, fallback) => this.guardEve(fn, fallback));
+      if (history.rejected && !this.eveRejected) {
+        this.eveRejected = true; // one copy per start: it holds every accessory
+        this.keepOldEveHistory(`${EVE_FILE} is damaged, or the clock of this machine is wrong (more than an hour late)`);
+      }
+      const publish = attachHistory(this.api.hap, acc, history, (fn, fallback) => this.guardEve(fn, fallback, acc.UUID));
       this.histories.set(acc.UUID, { history, publish });
       return true;
-    }, false);
+    }, false, acc.UUID);
   }
 
   sampleEve(accId, values) {
@@ -1177,13 +1210,27 @@ class TadoXPlatform {
   }
 
   recordEveHistory() {
+    if (!this.eveHistory) return;
+    this.guardEve(() => this.checkEveClock());
+    // A reading may be repeated until the next two reads failed
+    const maxAge = 2 * this.pollSeconds * 1000 + EVE_TICK_MS;
+    // Each accessory on its own: a problem with one does not stop the others, nor the backup on disk
+    for (const [id, { history, publish }] of this.histories) {
+      this.guardEve(() => { if (history.record(maxAge)) publish(); }, undefined, id);
+    }
     this.guardEve(() => {
-      if (!this.eveHistory) return;
-      // A reading may be repeated until the next two reads failed
-      const maxAge = 2 * this.pollSeconds * 1000 + EVE_TICK_MS;
-      for (const { history, publish } of this.histories.values()) if (history.record(maxAge)) publish();
-      if (Date.now() - this.eveSavedAt >= EVE_SAVE_MS) this.saveEveHistory();
+      // The clock may have gone back: do not wait for it to catch up
+      if (Math.abs(Date.now() - this.eveSavedAt) >= EVE_SAVE_MS) this.saveEveHistory();
     });
+  }
+
+  // The clock went back by more than an hour while running: keep a copy, then start again
+  checkEveClock() {
+    const ahead = [...this.histories.values()].filter(({ history }) => history.isAhead());
+    if (!ahead.length) return;
+    this.saveEveHistory();
+    this.keepOldEveHistory('The clock of this machine went back by more than an hour');
+    for (const { history } of ahead) history.reset(Math.round(Date.now() / 1000));
   }
 
   // Eve needs the display unit on a temperature sensor to draw its graph

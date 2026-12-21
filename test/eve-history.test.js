@@ -186,3 +186,82 @@ test('only enabled measures are written to the file; those turned off later are 
   const all = { refTime: T0 / 1000, first: 1, rows: [[T0 / 1000, 20, 50, 30, 21]] };
   assert.deepStrictEqual(new EveHistory(['temperature'], all, T0).rows, [[T0 / 1000, 20, null, null, null]]);
 });
+
+const roomsCfg = { ...base, rooms: { temperature: { enabled: true } } };
+const oldFile = (storage, n) => path.join(storage, `tado-x-eve-history.old-${n}.json`);
+const readFile = (storage) => JSON.parse(fs.readFileSync(path.join(storage, FILE), 'utf8')).accessories;
+const warnings = (state, text) => state.logs.filter((l) => l.level === 'warn' && l.msg.includes(text)).length;
+
+test('an error on one accessory does not stop the others, nor the save', async () => {
+  let now = realNow();
+  Date.now = () => now;
+  const { platform, state, storage } = makePlatform(roomsCfg);
+  await platform.pollOnce();
+  const [broken, ...others] = [...platform.histories.values()].map((h) => h.history);
+  assert.strictEqual(others.length, 2);
+  broken.record = () => { throw new Error('boom'); };
+  const before = others.map((h) => h.rows.length);
+  for (let m = 0; m < 120; m += 1) {
+    now += MIN;
+    for (const { history: h } of platform.histories.values()) h.sample({ temperature: 20 });
+    platform.recordEveHistory();
+  }
+  others.forEach((h, i) => assert.ok(h.rows.length >= before[i] + 12));
+  assert.strictEqual(warnings(state, 'on one accessory'), 1);
+  assert.ok(Object.values(readFile(storage)).some((h) => h.rows.length > 5));
+});
+
+test('late clock at start: under an hour nothing is lost, over an hour a copy is kept and logged', async () => {
+  const start = realNow();
+  const first = makePlatform(base);
+  fill(history(first.platform, HOT_WATER), 0);
+  const h = history(first.platform, HOT_WATER);
+  h.reset(Math.round(start / 1000) - 12000);
+  fill(h, 20, start - 11400 * 1000);
+  first.platform.saveEveHistory();
+  const original = fs.readFileSync(path.join(first.storage, FILE), 'utf8');
+  const last = h.lastTime * 1000;
+
+  Date.now = () => last - 59 * MIN;
+  const ok = makePlatform(base, { storage: first.storage });
+  assert.strictEqual(history(ok.platform, HOT_WATER).rows.length, 20);
+  assert.strictEqual(fs.existsSync(oldFile(first.storage, 1)), false);
+
+  Date.now = () => last - 61 * MIN;
+  const late = makePlatform(base, { storage: first.storage });
+  assert.strictEqual(history(late.platform, HOT_WATER).rows.length, 0);
+  late.platform.saveEveHistory();
+  assert.strictEqual(fs.readFileSync(oldFile(first.storage, 1), 'utf8'), original);
+  assert.strictEqual(fs.statSync(oldFile(first.storage, 1)).mode & 0o777, 0o600);
+  assert.strictEqual(warnings(late.state, 'old-1.json'), 1);
+
+  // Recovery described in the README
+  Date.now = () => start;
+  fs.renameSync(oldFile(first.storage, 1), path.join(first.storage, FILE));
+  assert.strictEqual(history(makePlatform(base, { storage: first.storage }).platform, HOT_WATER).rows.length, 20);
+});
+
+test('clock going back while running: one copy, then the recording goes on', async () => {
+  let now = realNow();
+  Date.now = () => now;
+  const { platform, state, storage } = makePlatform(roomsCfg);
+  await platform.pollOnce();
+  now -= 2 * 60 * MIN;
+  for (let m = 0; m < 30; m += 1) { now += MIN; platform.recordEveHistory(); }
+  assert.strictEqual(warnings(state, 'went back'), 1);
+  assert.ok(fs.existsSync(oldFile(storage, 1)));
+  assert.strictEqual(fs.existsSync(oldFile(storage, 2)), false);
+  for (const { history: h } of platform.histories.values()) assert.ok(h.lastTime * 1000 <= now);
+});
+
+test('copies are never replaced, limited to 5, and deleted when the option is turned off', () => {
+  const { storage } = makePlatform(base);
+  for (let i = 1; i <= 7; i += 1) {
+    fs.writeFileSync(path.join(storage, FILE), `damaged ${i}`);
+    const { state } = makePlatform(base, { storage });
+    assert.strictEqual(warnings(state, i <= 5 ? `old-${i}.json` : 'already 5 copies'), 1);
+  }
+  assert.strictEqual(fs.readFileSync(oldFile(storage, 1), 'utf8'), 'damaged 1');
+  makePlatform({ ...base, eveHistory: false }, { storage });
+  assert.deepStrictEqual(fs.readdirSync(storage).filter((f) => f.includes('eve')), []);
+});

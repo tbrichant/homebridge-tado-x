@@ -499,7 +499,7 @@
         "title": "Temperature history in the Eve app",
         "type": "boolean",
         "default": false,
-        "description": "Records about 4 weeks, one point every 10 minutes, on this machine only. The graphs are visible in Eve, not in the Home app. Turning this off deletes the recorded history."
+        "description": "Records about 4 weeks, one point every 10 minutes. The graphs are visible in Eve, not in the Home app. Anyone you share your Apple Home with can see them in Eve too, and may guess when your home is empty. Turning this off deletes the history recorded on this machine."
       },
       "logReadings": {
         "title": "Readings in the log",
