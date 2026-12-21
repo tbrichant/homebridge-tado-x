@@ -20,6 +20,7 @@ Published advisories and private reporting are in the [Security tab](https://git
 - [Supported versions](#supported-versions)
 - [Threat model](#threat-model)
   - [Assets](#assets)
+  - [Supply chain](#supply-chain)
   - [What the plugin does](#what-the-plugin-does)
     - [Account and token](#account-and-token)
     - [Changes sent to tado](#changes-sent-to-tado)
@@ -52,6 +53,12 @@ Only the latest release gets fixes, on a best-effort basis and without a guarant
 | Your schedule | Changing the setpoint sends the full weekly schedule back to tado. |
 | Temperature history (only with `eveHistory`) | About 4 weeks of temperatures, humidity and heating activity can show when a home is empty. |
 | Personal data in logs | Room names (often children's first names), home ID. |
+
+### Supply chain
+
+- **As few dependencies as possible, none today.** Every added package, with those it brings along, is code that runs next to the tado token and could be compromised. Small needs, such as the Eve history, are therefore written in the plugin itself.
+- **No install script.** Installing the plugin does not run any code of its own.
+- **Verifiable releases.** Since 0.18.1, versions are published from GitHub Actions, without a stored npm token, and with a provenance statement that links the package to its source code. The GitHub Actions used are pinned to an exact commit.
 
 ### What the plugin does
 
