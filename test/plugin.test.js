@@ -1110,3 +1110,21 @@ test('setpoint in "current" mode: the block is read again just before writing', 
   assert.strictEqual(state.puts[0].fallbackSetpointValue.value, '48');
   assert.strictEqual(state.puts[0].targetSetpointValue.value, fixture('domesticHotWater.json').schedule.targetSetpointValue.value);
 });
+
+test('E7: an Eve history error is reported again when it changes, or after an hour', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const { platform, state } = makePlatform(base);
+  const fail = (msg) => platform.guardEve(() => { throw new Error(msg); }, 'fallback', 'acc-1');
+  const warnings = () => state.logs.filter((l) => l.level === 'warn' && l.msg.startsWith('Eve history problem'));
+  assert.strictEqual(fail('disk full'), 'fallback');
+  fail('disk full');
+  fail('disk full');
+  assert.strictEqual(warnings().length, 1);
+  fail('bad value'); // another error: reported at once
+  assert.strictEqual(warnings().length, 2);
+  fail('bad value');
+  t.mock.timers.tick(60 * 60 * 1000); // same error, an hour later: reported again
+  fail('bad value');
+  assert.strictEqual(warnings().length, 3);
+  assert.ok(warnings()[2].msg.includes('bad value (2 times since the last warning)'), warnings()[2].msg);
+});

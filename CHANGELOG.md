@@ -7,6 +7,7 @@ Eve history:
 - The settings screen now says that anyone you share your Apple Home with can see the history in Eve, and may guess when your home is empty.
 - Fixed: an error on one accessory no longer stops the recording of the others, nor the backup of the history on disk.
 - Fixed: a clock more than an hour late, or a damaged file, no longer erases the previous history silently. A copy is kept (`tado-x-eve-history.old-1.json`, up to 5) and the log says so.
+- Fixed: after the first warning, later Eve history errors stayed silent until restart. A new error is now reported at once, and the same error again at most once an hour.
 - README: screenshot of the history in Eve.
 
 Fixes from a security review:

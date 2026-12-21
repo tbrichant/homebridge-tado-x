@@ -207,7 +207,7 @@ test('an error on one accessory does not stop the others, nor the save', async (
     platform.recordEveHistory();
   }
   others.forEach((h, i) => assert.ok(h.rows.length >= before[i] + 12));
-  assert.strictEqual(warnings(state, 'on one accessory'), 1);
+  assert.strictEqual(warnings(state, 'on one accessory'), 2); // same error over 2 hours: once an hour, not 120 times
   assert.ok(Object.values(readFile(storage)).some((h) => h.rows.length > 5));
 });
 

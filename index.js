@@ -43,6 +43,7 @@ const SETPOINT_MAX = 65; // tado capability for domestic hot water
 const LOGIN_RETRY_MS = 15 * 60 * 1000;
 const HOME_RETRY_MS = 5 * 60 * 1000; // home lookup failed (tado or network): first new try
 const HOME_RETRY_MAX_MS = 30 * 60 * 1000;
+const EVE_WARN_MS = 60 * 60 * 1000; // same Eve history error: warned again at most once an hour
 const MAX_LOGIN_ATTEMPTS = 3; // device login links shown per Homebridge start, then the plugin waits for a restart
 const CRASH_WINDOW_MS = 10 * 60 * 1000; // starts closer than this count as a restart loop
 const CRASH_FREE_STARTS = 3; // starts allowed in the window before the first read is delayed
@@ -1138,12 +1139,18 @@ class TadoXPlatform {
     try {
       return fn();
     } catch (e) {
-      this.eveWarned ??= new Set();
-      if (!this.eveWarned.has(accId)) {
+      // Warn again when the error changes, or at most once an hour for the same error
+      this.eveWarned ??= new Map();
+      const last = this.eveWarned.get(accId);
+      const msg = String(e && e.message);
+      if (!last || last.msg !== msg || Date.now() - last.at >= EVE_WARN_MS) {
+        const repeated = last && last.msg === msg ? ` (${last.count + 1} times since the last warning)` : '';
         this.log.warn(`Eve history problem${accId ? ' on one accessory, the others' : ', the rest of the plugin'} `
-          + `${accId ? 'and the readings are' : 'is'} not affected: ${e.message}`);
+          + `${accId ? 'and the readings are' : 'is'} not affected: ${msg}${repeated}`);
+        this.eveWarned.set(accId, { msg, at: Date.now(), count: 0 });
+      } else {
+        last.count += 1;
       }
-      this.eveWarned.add(accId);
       return fallback;
     }
   }
