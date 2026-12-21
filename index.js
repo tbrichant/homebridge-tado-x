@@ -1278,16 +1278,28 @@ class TadoXPlatform {
     return { value: setpoint, source: 'setpoint' };
   }
 
+  // Sets the setpoint range of a tile without HAP warnings: HomeKit's default range is 0-25 °C, and the
+  // value (0 on a new tile) must stay valid at each step. A cached value already in range is kept.
+  thresholdRange(svc, min, max, step) {
+    const { Characteristic: C } = this.api.hap;
+    const c = svc.getCharacteristic(C.HeatingThresholdTemperature);
+    const inRange = typeof c.value === 'number' && c.value >= min && c.value <= max;
+    c.setProps({ maxValue: Math.max(max, Number(c.props && c.props.maxValue) || 0), minStep: step });
+    if (!inRange) c.updateValue(min);
+    return c.setProps({ minValue: min, maxValue: max, minStep: step });
+  }
+
   setupHeatingHeater(svc) {
     const { Characteristic: C, Perms } = this.api.hap;
     const ro = Perms ? [Perms.PAIRED_READ, Perms.NOTIFY] : undefined;
     const rw = Perms ? [Perms.PAIRED_READ, Perms.PAIRED_WRITE, Perms.NOTIFY] : undefined;
+    // The value first, then the props: HAP checks the current value against new props (debug log otherwise)
     svc.getCharacteristic(C.TargetHeaterCoolerState)
-      .setProps({ validValues: [C.TargetHeaterCoolerState.HEAT] })
-      .updateValue(C.TargetHeaterCoolerState.HEAT);
+      .updateValue(C.TargetHeaterCoolerState.HEAT)
+      .setProps({ validValues: [C.TargetHeaterCoolerState.HEAT] });
     svc.getCharacteristic(C.CurrentTemperature).setProps({ minValue: -10, maxValue: 50, minStep: 0.1 });
     // tado capability for heat pump heating: 4-35 °C, step 0.5
-    const threshold = svc.getCharacteristic(C.HeatingThresholdTemperature).setProps({ minValue: 4, maxValue: 35, minStep: 0.5 });
+    const threshold = this.thresholdRange(svc, 4, 35, 0.5);
     const active = svc.getCharacteristic(C.Active);
     if (this.perm.heatingControl) {
       if (rw) { threshold.setProps({ perms: rw }); active.setProps({ perms: rw }); }
@@ -1369,13 +1381,13 @@ class TadoXPlatform {
     const readOnly = Perms ? [Perms.PAIRED_READ, Perms.NOTIFY] : undefined;
     const readWrite = Perms ? [Perms.PAIRED_READ, Perms.PAIRED_WRITE, Perms.NOTIFY] : undefined;
 
+    // The value first, then the props: HAP checks the current value against new props (debug log otherwise)
     svc.getCharacteristic(C.TargetHeaterCoolerState)
-      .setProps({ validValues: [C.TargetHeaterCoolerState.HEAT] })
-      .updateValue(C.TargetHeaterCoolerState.HEAT);
+      .updateValue(C.TargetHeaterCoolerState.HEAT)
+      .setProps({ validValues: [C.TargetHeaterCoolerState.HEAT] });
     svc.getCharacteristic(C.CurrentTemperature).setProps({ minValue: 0, maxValue: 100, minStep: 0.1 });
 
-    const threshold = svc.getCharacteristic(C.HeatingThresholdTemperature)
-      .setProps({ minValue: this.setpointMin, maxValue: SETPOINT_MAX, minStep: 1 });
+    const threshold = this.thresholdRange(svc, this.setpointMin, SETPOINT_MAX, 1);
     const active = svc.getCharacteristic(C.Active);
 
     // Permissions are kept in Homebridge's accessory cache, so they are always set explicitly:
