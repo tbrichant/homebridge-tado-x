@@ -5,6 +5,8 @@
 # homebridge-tado-x
 
 [![npm version](https://img.shields.io/npm/v/homebridge-tado-x)](https://www.npmjs.com/package/homebridge-tado-x)
+[![Homebridge 1.8+ or 2.x](https://img.shields.io/badge/homebridge-1.8%2B%20%7C%202.x-purple)](https://homebridge.io)
+[![Node.js version](https://img.shields.io/node/v/homebridge-tado-x)](https://nodejs.org)
 [![Tests](https://github.com/tbrichant/homebridge-tado-x/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tbrichant/homebridge-tado-x/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/npm/l/homebridge-tado-x)](https://github.com/tbrichant/homebridge-tado-x/blob/main/LICENSE)
 
