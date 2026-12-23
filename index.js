@@ -60,6 +60,7 @@ const DEVICES_REFRESH_MS = 60 * 60 * 1000; // battery states change slowly: read
 const WRITE_PERMS = ['hotWaterBoost', 'hotWaterOnOff', 'hotWaterTilePower', 'hotWaterSetpoint', 'heatingBoost', 'heatingControl', 'roomThermostats'];
 const ROOM_TEMP_MIN = 5;
 const ROOM_TEMP_MAX = 25;
+const ROOM_HEAT_DEFAULT = 20; // "Heat" on a room that is off and whose setpoint was never seen
 const TERMINATIONS = ['NEXT_TIME_BLOCK', 'TIMER', 'MANUAL'];
 // Items that need a Heat Pump Optimizer X (they read /heatPump)
 const HEAT_PUMP_KEYS = new Set(['dhwTemperature', 'dhwHeater', 'dhwSetpoint', 'dhwHeating', 'dhwTankFull', 'dhwBoost',
@@ -268,6 +269,11 @@ const WRITE_ENDPOINTS = [
   { methods: ['POST', 'DELETE'], path: /^\/homes\/\{homeId\}\/rooms\/[^/]+\/manualControl$/, perms: ['roomThermostats'] },
 ];
 
+// Setpoint accepted by a tado room: within the limits, in steps of 0.5 °C
+function roomSetpoint(value) {
+  return Math.round(Math.min(ROOM_TEMP_MAX, Math.max(ROOM_TEMP_MIN, value)) * 2) / 2;
+}
+
 // Turns a low-level network error ("fetch failed") into a message a user can act on
 function describeNetworkError(e, host) {
   const cause = (e && e.cause) || {};
@@ -386,7 +392,8 @@ class TadoXPlatform {
     this.roomThermostat = thermoCfg.hidden === false;
     this.roomTermination = TERMINATIONS.includes(thermoCfg.termination) ? thermoCfg.termination : 'NEXT_TIME_BLOCK';
     this.roomTimerMinutes = Math.min(1440, Math.max(5, Number(thermoCfg.timerMinutes) || 60));
-    this.roomTimers = new Map(); // room id -> pending target temperature timer
+    this.roomTimers = new Map(); // room id -> pending change ({ timer }), until it is sent
+    this.roomPower = new Map(); // room id -> last known 'ON' / 'OFF', from readings and commands
     this.wiredThermostats = new Set();
     if (this.roomBattery && !this.roomTemperature && !this.roomHumidity && !this.roomWindow) {
       this.log.warn('"rooms.lowBattery" needs room temperature, humidity or open window to be enabled (it is shown on those sensors).');
@@ -758,10 +765,12 @@ class TadoXPlatform {
     const heating = (num(get(room, 'heatingPower.percentage')) || 0) > 0;
     if (cur !== undefined) svc.updateCharacteristic(C.CurrentTemperature, cur);
     if (hum !== undefined) svc.updateCharacteristic(C.CurrentRelativeHumidity, Math.min(100, Math.max(0, hum)));
-    if (tgt !== undefined && !this.roomTimers.has(room.id)) {
+    const pending = this.roomTimers.has(room.id); // do not undo in the Home app what is about to be sent
+    // Off: the tile keeps the last setpoint, the one "Heat" goes back to
+    if (on && tgt !== undefined && !pending) {
       svc.updateCharacteristic(C.TargetTemperature, Math.min(ROOM_TEMP_MAX, Math.max(ROOM_TEMP_MIN, tgt)));
     }
-    svc.updateCharacteristic(C.TargetHeatingCoolingState, on ? S.HEAT : S.OFF);
+    if (!pending) svc.updateCharacteristic(C.TargetHeatingCoolingState, on ? S.HEAT : S.OFF);
     if (this.eveHistory) {
       this.guardEve(() => valvePosition(this.api.hap, svc)
         .updateValue(Math.min(100, Math.max(0, Math.round(num(get(room, 'heatingPower.percentage')) || 0)))));
@@ -788,40 +797,118 @@ class TadoXPlatform {
     throw new HapStatusError(HAPStatus.READ_ONLY_CHARACTERISTIC ?? HAPStatus.SERVICE_COMMUNICATION_FAILURE);
   }
 
-  // The HomeKit slider sends several values: wait until it stops, per room
-  queueRoomTemperature(roomId, value) {
-    this.assertPerm('roomThermostats');
-    const v = Math.round(Math.min(ROOM_TEMP_MAX, Math.max(ROOM_TEMP_MIN, value)) * 2) / 2;
-    this.log.info(`HomeKit asks for ${v} °C in a room (sent in 2 s if unchanged)`);
-    clearTimeout(this.roomTimers.get(roomId));
-    this.roomTimers.set(roomId, setTimeout(async () => {
+  roomAccessory(roomId) {
+    return this.cached.get(this.api.hap.uuid.generate(`${UUID_PREFIX}-${this.homeId}-room-${roomId}`));
+  }
+
+  // One pending change per room, sent after 2 s; a newer one replaces it. send(isCurrent) returns true to read tado again.
+  queueRoomChange(roomId, send) {
+    this.cancelRoomChange(roomId);
+    const entry = {};
+    const isCurrent = () => this.roomTimers.get(roomId) === entry;
+    entry.timer = setTimeout(async () => {
+      let read = true;
       try {
-        await this.apiRequest('POST', `/homes/{homeId}/rooms/${encodeURIComponent(roomId)}/manualControl`, {
-          setting: { power: 'ON', temperature: { value: v } },
-          termination: this.roomTerminationBody(),
-        });
-        this.log.info(`Room set to ${v} °C until ${this.roomTermination === 'TIMER' ? `${this.roomTimerMinutes} min` : this.roomTermination === 'MANUAL' ? 'changed again' : 'the next schedule change'}`);
+        read = await send(isCurrent);
       } catch (e) {
         this.log.error(`Room temperature not changed: ${e.message}`);
       } finally {
-        this.roomTimers.delete(roomId);
-        setTimeout(() => this.poll(), 5000);
+        if (isCurrent()) this.roomTimers.delete(roomId);
+        if (read) setTimeout(() => this.poll(), 5000);
       }
-    }, 2000));
+    }, 2000);
+    this.roomTimers.set(roomId, entry);
+  }
+
+  cancelRoomChange(roomId) {
+    const entry = this.roomTimers.get(roomId);
+    if (entry) clearTimeout(entry.timer);
+    this.roomTimers.delete(roomId);
+  }
+
+  async sendRoomTemperature(roomId, v) {
+    await this.apiRequest('POST', `/homes/{homeId}/rooms/${encodeURIComponent(roomId)}/manualControl`, {
+      setting: { power: 'ON', temperature: { value: v } },
+      termination: this.roomTerminationBody(),
+    });
+    this.roomPower.set(roomId, 'ON');
+    const acc = this.roomAccessory(roomId);
+    if (acc) acc.context.lastSetpoint = v;
+    this.log.info(`Room set to ${v} °C until ${this.roomTermination === 'TIMER' ? `${this.roomTimerMinutes} min` : this.roomTermination === 'MANUAL' ? 'changed again' : 'the next schedule change'}`);
+  }
+
+  // The HomeKit slider sends several values: wait until it stops, per room
+  queueRoomTemperature(roomId, value) {
+    this.assertPerm('roomThermostats');
+    const v = roomSetpoint(value);
+    this.log.info(`HomeKit asks for ${v} °C in a room (sent in 2 s if unchanged)`);
+    this.queueRoomChange(roomId, async () => {
+      await this.sendRoomTemperature(roomId, v);
+      return true;
+    });
+  }
+
+  // "Heat" turns a room that is off back on, at its last setpoint. A room already on is left alone: a scene
+  // must not replace the schedule with a manual setpoint.
+  queueRoomHeat(roomId) {
+    if (this.roomTimers.has(roomId)) return; // a temperature is about to be sent: it turns the room on
+    this.queueRoomChange(roomId, async (isCurrent) => {
+      // The last reading can be old and the room changed in the tado app since: read it again
+      let room;
+      try {
+        const rooms = await this.apiGet('/homes/{homeId}/rooms');
+        room = Array.isArray(rooms) ? rooms.find((x) => x && x.id === roomId) : undefined;
+        if (!room) throw new Error('room not in the answer from tado');
+      } catch (e) {
+        this.log.warn(`Room state not read before heating, using the last known one: ${e.message}`);
+      }
+      if (!isCurrent()) return false; // replaced or cancelled meanwhile
+      const power = room ? get(room, 'setting.power') : this.roomPower.get(roomId);
+      const { thermostat } = this.roomServices.get(roomId) || {};
+      if (power !== 'OFF') {
+        if (!room) return true;
+        this.log.info('Room already on: nothing to change');
+        this.roomTimers.delete(roomId);
+        this.rememberRoom(room);
+        if (thermostat) this.updateThermostat(thermostat, room);
+        return false;
+      }
+      const last = num(get(this.roomAccessory(roomId), 'context.lastSetpoint'));
+      if (last === undefined) this.log.info(`Last setpoint of the room unknown: using ${ROOM_HEAT_DEFAULT} °C`);
+      const v = roomSetpoint(last ?? ROOM_HEAT_DEFAULT);
+      await this.sendRoomTemperature(roomId, v);
+      if (thermostat && isCurrent()) thermostat.updateCharacteristic(this.api.hap.Characteristic.TargetTemperature, v);
+      return true;
+    });
+  }
+
+  // Kept in the accessory cache, so that "Heat" finds the setpoint after a restart
+  rememberRoom(room) {
+    const power = get(room, 'setting.power');
+    this.roomPower.set(room.id, power);
+    const v = num(get(room, 'setting.temperature.value'));
+    const acc = this.roomAccessory(room.id);
+    if (acc && power === 'ON' && v !== undefined) acc.context.lastSetpoint = v;
   }
 
   async setRoomMode(roomId, mode) {
     const { HapStatusError, HAPStatus, Characteristic: C } = this.api.hap;
     const S = C.TargetHeatingCoolingState;
     this.assertPerm('roomThermostats');
-    if (mode === S.HEAT) return; // a temperature change sets the manual mode
+    if (mode === S.HEAT) {
+      this.queueRoomHeat(roomId);
+      return;
+    }
+    this.cancelRoomChange(roomId); // a temperature still waiting would turn the room on again
     const path = `/homes/{homeId}/rooms/${encodeURIComponent(roomId)}/manualControl`;
     try {
       if (mode === S.AUTO) {
         await this.apiRequest('DELETE', path);
+        this.roomPower.delete(roomId); // depends on the schedule
         this.log.info('Room back to the tado schedule');
       } else if (mode === S.OFF) {
         await this.apiRequest('POST', path, { setting: { power: 'OFF' }, termination: this.roomTerminationBody() });
+        this.roomPower.set(roomId, 'OFF');
         this.log.info('Room heating off (frost protection)');
       }
     } catch (e) {
@@ -941,7 +1028,10 @@ class TadoXPlatform {
         const low = this.lowBatteryRooms.get(room.id) === true ? 1 : 0;
         for (const svc of [entry.temperature, entry.humidity, entry.window]) if (svc) svc.updateCharacteristic(C.StatusLowBattery, low);
       }
-      if (entry.thermostat) this.updateThermostat(entry.thermostat, room);
+      if (entry.thermostat) {
+        this.rememberRoom(room);
+        this.updateThermostat(entry.thermostat, room);
+      }
       if (entry.window) {
         entry.window.updateCharacteristic(C.StatusFault, offline ? 1 : 0);
         // Contact open = window open (tado open window detection)

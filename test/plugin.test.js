@@ -584,6 +584,143 @@ test('room thermostat: AUTO resumes the schedule, OFF sends frost protection wit
   assert.deepStrictEqual(state.roomCommands[1].body, { setting: { power: 'OFF' }, termination: { type: 'TIMER', durationInSeconds: 5400 } });
 });
 
+// Room 1 of a writable thermostat tile, with short timers. off: the room is off, as tado reports it.
+async function withRoomTile({ off = false, configure, ...options }, fn) {
+  const realTimeout = global.setTimeout;
+  global.setTimeout = (f, ms) => realTimeout(f, ms > 100 ? 5 : ms);
+  try {
+    const p = makePlatform({
+      ...base, dailyCallLimit: 1000,
+      hotWater: { temperature: { enabled: false } }, rooms: { thermostats: { hidden: false, writable: true } },
+    }, options);
+    if (configure) configure(p);
+    if (off) p.state.rooms[0].setting = { power: 'OFF', temperature: null };
+    await p.platform.start();
+    const tile = p.platform.roomServices.get(1).thermostat;
+    await fn({
+      ...p, tile,
+      mode: (v) => tile.getCharacteristic(p.Characteristic.TargetHeatingCoolingState).setHandler(v),
+      temperature: (v) => tile.getCharacteristic(p.Characteristic.TargetTemperature).setHandler(v),
+      sent: () => p.state.roomCommands.map((c) => (c.method === 'DELETE' ? 'AUTO' : c.body.setting.temperature?.value ?? c.body.setting.power)),
+    });
+  } finally {
+    global.setTimeout = realTimeout;
+  }
+}
+
+test('room thermostat: HEAT turns a room that is off back on at its last setpoint', async () => {
+  await withRoomTile({}, async ({ mode, sent, tile, state }) => {
+    await mode(0);
+    await mode(1);
+    await tick(60);
+    assert.deepStrictEqual(sent(), ['OFF', 18.5]);
+    assert.deepStrictEqual(state.roomCommands[1].body.termination, { type: 'NEXT_TIME_BLOCK' });
+    assert.strictEqual(tile.value('TargetTemperature'), 18.5);
+  });
+});
+
+test('room thermostat: HEAT finds the last setpoint after a restart', async () => {
+  let accessories;
+  await withRoomTile({}, async ({ state }) => { accessories = state.registered; });
+  const configure = ({ platform }) => accessories.forEach((a) => platform.configureAccessory(a));
+  await withRoomTile({ off: true, configure }, async ({ mode, sent }) => {
+    await mode(1);
+    await tick(60);
+    assert.deepStrictEqual(sent(), [18.5]);
+  });
+});
+
+test('room thermostat: HEAT uses 20 °C when the setpoint was never seen', async () => {
+  await withRoomTile({ off: true }, async ({ mode, sent, tile }) => {
+    await mode(1);
+    await tick(60);
+    assert.deepStrictEqual(sent(), [20]);
+    assert.strictEqual(tile.value('TargetTemperature'), 20);
+  });
+});
+
+test('room thermostat: HEAT sends nothing when the room is already on', async () => {
+  await withRoomTile({}, async ({ mode, sent }) => {
+    await mode(1);
+    await tick(60);
+    assert.deepStrictEqual(sent(), []);
+  });
+});
+
+test('room thermostat: HEAT reads the room again, it may have changed in the tado app', async () => {
+  await withRoomTile({}, async ({ mode, sent, state }) => {
+    state.rooms[0].setting = { power: 'OFF', temperature: null };
+    await mode(1);
+    await tick(60);
+    assert.deepStrictEqual(sent(), [18.5]);
+  });
+  await withRoomTile({ off: true }, async ({ mode, sent, state, tile }) => {
+    state.rooms[0].setting = { power: 'ON', temperature: { value: 22 } };
+    await mode(1);
+    await tick(60);
+    assert.deepStrictEqual(sent(), []);
+    assert.strictEqual(tile.value('TargetTemperature'), 22);
+  });
+});
+
+test('room thermostat: HEAT uses the last known state when the room cannot be read', async () => {
+  let fail = false;
+  const routes = (m, url) => (fail && m === 'GET' && url.includes('/rooms') ? { status: 500 } : undefined);
+  await withRoomTile({ routes }, async ({ mode, sent, state }) => {
+    await mode(0);
+    fail = true;
+    await mode(1);
+    await tick(60);
+    assert.deepStrictEqual(sent(), ['OFF', 18.5]);
+    assert.ok(state.logs.some((l) => l.level === 'warn' && l.msg.includes('last known')));
+  });
+});
+
+test('room thermostat: HEAT and a temperature together send only the temperature', async () => {
+  for (const heatFirst of [true, false]) {
+    await withRoomTile({ off: true }, async ({ mode, temperature, sent }) => {
+      if (heatFirst) mode(1);
+      temperature(21);
+      if (!heatFirst) mode(1);
+      await tick(60);
+      assert.deepStrictEqual(sent(), [21]);
+    });
+  }
+});
+
+test('room thermostat: OFF and AUTO cancel a change that is still waiting', async () => {
+  for (const [value, expected] of [[0, 'OFF'], [3, 'AUTO']]) {
+    await withRoomTile({}, async ({ mode, temperature, sent }) => {
+      temperature(21);
+      await mode(value);
+      await tick(60);
+      assert.deepStrictEqual(sent(), [expected]);
+    });
+  }
+});
+
+test('room thermostat: OFF during the read made by HEAT wins', async () => {
+  await withRoomTile({ off: true }, async ({ platform, mode, sent }) => {
+    const apiGet = platform.apiGet.bind(platform);
+    let release;
+    platform.apiGet = async (ep) => { const d = await apiGet(ep); await new Promise((r) => { release = r; }); return d; };
+    await mode(1);
+    while (!release) await tick(1);
+    platform.apiGet = apiGet;
+    await mode(0);
+    release();
+    await tick(60);
+    assert.deepStrictEqual(sent(), ['OFF']);
+  });
+});
+
+test('room thermostat: HEAT is refused without the permission', async () => {
+  const { platform, state } = makePlatform({ ...base, rooms: { thermostats: { hidden: false } } });
+  await assert.rejects(platform.setRoomMode(1, 1), /HAP status/);
+  assert.strictEqual(platform.roomTimers.size, 0);
+  assert.strictEqual(state.roomCommands.length, 0);
+});
+
 test('heating tile: reference room, average fallback, setpoint fallback', async () => {
   const mk = (heater) => makePlatform({ ...base, dailyCallLimit: 1000, hotWater: { temperature: { enabled: false } }, heating: { heater } });
   const ref = mk({ enabled: true, referenceRoom: 'bathroom' });

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.2
+
+- Fixed: choosing "Heat" on a room thermostat tile that is off did nothing until the temperature was changed too. The room now turns on at its last setpoint (20 °C if it was never seen). The room is read again first (one more tado call), so a change made in the tado app is taken into account; a room already on is left as it is.
+- Fixed: choosing "Off" or "Auto" within 2 seconds of a temperature change turned the room on again. The waiting temperature is now cancelled.
+- Donation link (PayPal) in the Homebridge UI, and "verified by Homebridge" badge in the README.
+
 ## 0.19.1
 
 Eve history:

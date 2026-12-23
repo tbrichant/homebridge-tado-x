@@ -4,6 +4,7 @@
 
 # homebridge-tado-x
 
+[![verified-by-homebridge](https://img.shields.io/badge/_-verified-blueviolet?color=%23491F59&style=flat&logoColor=%23FFFFFF&logo=homebridge)](https://github.com/homebridge/homebridge/wiki/Verified-Plugins)
 [![npm version](https://img.shields.io/npm/v/homebridge-tado-x)](https://www.npmjs.com/package/homebridge-tado-x)
 [![Homebridge 1.8+ or 2.x](https://img.shields.io/badge/homebridge-1.8%2B%20%7C%202.x-purple)](https://homebridge.io)
 [![Node.js version](https://img.shields.io/node/v/homebridge-tado-x)](https://nodejs.org)
@@ -253,7 +254,7 @@ One accessory per tado room, to place in the matching HomeKit room.
 | `rooms.temperature` | Temperature sensor | Room temperature. Already available through Matter; useful for the [Eve history](#temperature-history-in-the-eve-app) |
 | `rooms.humidity` | Humidity sensor | Room humidity (Matter does not expose it) |
 | `rooms.openWindow` | Contact sensor | Open = tado detected an open window |
-| `rooms.thermostats` | Thermostat | One tile per room: temperature, setpoint, heating, humidity. **Hidden by default** (`hidden: true`) because the valves already reach HomeKit through Matter. Changing it needs `rooms.thermostats.writable`; a change lasts until the next schedule change by default (`termination`: `NEXT_TIME_BLOCK`, `TIMER` + `timerMinutes`, or `MANUAL`). |
+| `rooms.thermostats` | Thermostat | One tile per room: temperature, setpoint, heating, humidity. **Hidden by default** (`hidden: true`) because the valves already reach HomeKit through Matter. Changing it needs `rooms.thermostats.writable`; a change lasts until the next schedule change by default (`termination`: `NEXT_TIME_BLOCK`, `TIMER` + `timerMinutes`, or `MANUAL`). Choosing "Heat" on a room that is off turns it on at its last setpoint (20 °C if unknown); on a room already on, it changes nothing (+1 API call each time). |
 | `rooms.lowBattery` | Low battery status | Shown on the room's sensors when a valve or thermostat reports a low battery (devices read at most hourly) |
 
 All room items share one extra API call per read. Room temperatures are off by default: tado X thermostats already reach HomeKit through Matter.

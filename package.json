@@ -1,7 +1,7 @@
 {
   "name": "homebridge-tado-x",
   "displayName": "Tado X",
-  "version": "0.19.1",
+  "version": "0.19.2",
   "description": "tado X in Apple Home: Heat Pump Optimizer X, hot water, heating, room humidity, open windows and batteries. Unofficial.",
   "main": "index.js",
   "license": "MIT",
@@ -13,6 +13,10 @@
     "url": "https://github.com/tbrichant/homebridge-tado-x/issues"
   },
   "homepage": "https://github.com/tbrichant/homebridge-tado-x#readme",
+  "funding": {
+    "type": "paypal",
+    "url": "https://paypal.me/tbrichant"
+  },
   "keywords": [
     "homebridge-plugin",
     "supports-hap",
