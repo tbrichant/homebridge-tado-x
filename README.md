@@ -2,16 +2,24 @@
   <img src="https://raw.githubusercontent.com/tbrichant/homebridge-tado-x/main/branding/logo.png" alt="homebridge-tado-x logo" width="160">
 </p>
 
-# homebridge-tado-x
+<h1 align="center">homebridge-tado-x</h1>
 
-[![verified-by-homebridge](https://img.shields.io/badge/_-verified-blueviolet?color=%23491F59&style=flat&logoColor=%23FFFFFF&logo=homebridge)](https://github.com/homebridge/homebridge/wiki/Verified-Plugins)
-[![npm version](https://img.shields.io/npm/v/homebridge-tado-x)](https://www.npmjs.com/package/homebridge-tado-x)
-[![Homebridge 1.8+ or 2.x](https://img.shields.io/badge/homebridge-1.8%2B%20%7C%202.x-purple)](https://homebridge.io)
-[![Node.js version](https://img.shields.io/node/v/homebridge-tado-x)](https://nodejs.org)
-[![Tests](https://github.com/tbrichant/homebridge-tado-x/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tbrichant/homebridge-tado-x/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/npm/l/homebridge-tado-x)](https://github.com/tbrichant/homebridge-tado-x/blob/main/LICENSE)
+<p align="center">
+  <b>See and control your tado° X heat pump in Apple Home.</b>
+</p>
 
-**See and control your tado° X heat pump in Apple Home.**
+<p align="center">
+  <a href="https://www.npmjs.com/package/homebridge-tado-x"><img src="https://img.shields.io/npm/v/homebridge-tado-x?label=npm&color=cb3837" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/homebridge-tado-x"><img src="https://img.shields.io/npm/dt/homebridge-tado-x?label=downloads&color=8a5cf5" alt="npm downloads"></a>
+  <a href="https://github.com/tbrichant/homebridge-tado-x/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tbrichant/homebridge-tado-x/ci.yml?branch=main&label=CI" alt="CI status"></a>
+  <img src="https://img.shields.io/badge/node-22%20%7C%2024%20%7C%2026-brightgreen" alt="Node 22/24/26">
+  <img src="https://img.shields.io/badge/homebridge-1.8%2B%20%7C%202.x-purple" alt="Homebridge 1.8+ or 2.x">
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/homebridge/homebridge/wiki/Verified-Plugins"><img src="https://img.shields.io/badge/homebridge-verified-blueviolet?color=%23491F59&style=for-the-badge&logoColor=%23FFFFFF&logo=homebridge" alt="Verified by Homebridge"></a>
+</p>
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/tbrichant/homebridge-tado-x/main/branding/hot-water-tile.png" alt="Hot water tile in the Apple Home app: set to 55 °C, tank at 48.5 °C, heating" width="280"><br>
