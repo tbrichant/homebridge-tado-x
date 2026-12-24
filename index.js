@@ -12,6 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const { EveHistory, attachHistory, valvePosition, UUID: EVE_UUID } = require('./eve-history');
+const CONFIG_SCHEMA = require('./config.schema.json');
 
 const PLUGIN_NAME = 'homebridge-tado-x';
 const PLATFORM_NAME = 'TadoX';
@@ -30,6 +31,10 @@ const TOKEN_FILE = 'tado-x-token.json';
 const SCHEDULE_BACKUP_FILE = 'tado-x-schedule-backup.json';
 const QUOTA_FILE = 'tado-x-quota.json'; // call counter and recent starts, survives restarts
 const EVE_FILE = 'tado-x-eve-history.json'; // only with eveHistory
+// Settings screen with the rooms of this home, read by the Homebridge UI instead of config.schema.json. The version
+// is in the name: after an update, the UI goes back to config.schema.json until the plugin has read the rooms again.
+const SCREEN_FILE = `.${PLUGIN_NAME}-v${CONFIG_SCHEMA.dynamicSchemaVersion}.schema.json`;
+const SCREEN_FILES = new RegExp(`^\\.${PLUGIN_NAME}-v.+\\.schema\\.json$`);
 const EVE_OLD_MAX = 5; // copies kept when a history cannot be continued: tado-x-eve-history.old-1.json...
 const EVE_TICK_MS = 60 * 1000;
 const EVE_SAVE_MS = 60 * 60 * 1000; // written hourly and at shutdown, to spare SD cards
@@ -41,6 +46,7 @@ const SETPOINT_ABSOLUTE_MIN = 45; // legionella: never go below, even if configu
 const SETPOINT_DEFAULT_MIN = 45;
 const SETPOINT_MAX = 65; // tado capability for domestic hot water
 const LOGIN_RETRY_MS = 15 * 60 * 1000;
+const ROOM_LIST_TRIES = 3; // reads of the rooms made only for the settings screen, per start, until one works
 const HOME_RETRY_MS = 5 * 60 * 1000; // home lookup failed (tado or network): first new try
 const HOME_RETRY_MAX_MS = 30 * 60 * 1000;
 const EVE_WARN_MS = 60 * 60 * 1000; // same Eve history error: warned again at most once an hour
@@ -104,7 +110,7 @@ const NAMES = {
 const SENSORS = {
   // ----- Hot water -----
   dhwTemperature: {
-    group: 'hotWater', item: 'temperature', kind: 'temp', default: true,
+    group: 'hotWater', item: 'temperature', kind: 'temp', default: false,
     read: (d) => num(get(d, 'domesticHotWater.currentTemperatureInCelsius')),
   },
   dhwHeater: {
@@ -310,7 +316,75 @@ async function tadoFetch(url, options) {
 module.exports = (api) => {
   api.registerPlatform(PLUGIN_NAME, PLATFORM_NAME, TadoXPlatform);
 };
-module.exports._internal = { SENSORS, redact, scrubText, validateSchedule, NAMES, WRITE_ENDPOINTS, describeNetworkError };
+module.exports._internal = { SENSORS, redact, scrubText, validateSchedule, NAMES, WRITE_ENDPOINTS, describeNetworkError, SCREEN_FILE };
+
+// Room names are compared without case, surrounding spaces or accent encoding differences
+const roomKey = (value) => String(value ?? '').normalize('NFC').trim().toLowerCase();
+
+// Sensor names accepted in rooms.hiddenRooms -> room item
+const HIDEABLE_ITEMS = new Map([
+  ['temperature', 'temperature'], ['humidity', 'humidity'], ['openwindow', 'window'],
+  ['thermostat', 'thermostat'], ['thermostats', 'thermostat'],
+]);
+
+// { room, sensor } as written by the settings screen; sensor "all" hides the room. null when no room is chosen.
+// An entry without sensor is reported and ignored: a room is never hidden, with its automations lost, by omission.
+function parseHiddenChoice(entry, index) {
+  const rawRoom = String(entry.room ?? '').normalize('NFC').trim();
+  if (!rawRoom) return null;
+  const sensor = String(entry.sensor ?? '').trim();
+  const all = sensor.toLowerCase() === 'all';
+  const item = HIDEABLE_ITEMS.get(sensor.toLowerCase());
+  return {
+    key: all ? roomKey(rawRoom) : null, position: index + 1, warned: false, room: roomKey(rawRoom),
+    choice: true, items: item ? [item] : null, rawRoom, unknown: all || item || !sensor ? [] : [sensor],
+  };
+}
+
+// Short text form, for a config.json written by hand: "Room" hides the room, "Room:humidity,openWindow" only these
+// sensors. items is null when a sensor name is unknown. rawRoom and unknown keep what the user typed, for the log.
+function parseHiddenRoom(entry, index) {
+  if (entry !== null && typeof entry === 'object') return parseHiddenChoice(entry, index);
+  if (!roomKey(entry)) return null;
+  const key = roomKey(entry);
+  const raw = String(entry ?? '').normalize('NFC').trim();
+  const parsed = { key, position: index + 1, warned: false, room: undefined, items: null, rawRoom: raw, unknown: [] };
+  const colon = raw.lastIndexOf(':');
+  if (colon < 0) return parsed;
+  parsed.room = roomKey(raw.slice(0, colon));
+  const typed = raw.slice(colon + 1).split(',').map((x) => x.trim()).filter(Boolean);
+  parsed.unknown = typed.filter((x) => !HIDEABLE_ITEMS.has(x.toLowerCase()));
+  if (typed.length && !parsed.unknown.length) {
+    parsed.items = typed.map((x) => HIDEABLE_ITEMS.get(x.toLowerCase()));
+    parsed.rawRoom = raw.slice(0, colon).trim();
+  }
+  return parsed;
+}
+
+// Text of a choice in the settings screen. The form reads "a: b" as a group and {{ }} as a template: neither may
+// come from a room name.
+const choiceTitle = (name) => String(name).replace(/[\p{C}{}<>]/gu, ' ').replace(/:\s/g, ' - ').replace(/\s+/g, ' ').trim().slice(0, 60);
+
+// config.schema.json with the rooms of the home to choose from, instead of a text to type.
+// What config.json already holds stays in the list, even if tado does not know it: the form would lose it otherwise.
+function buildSettingsScreen(rooms, hiddenRooms, lang) {
+  const screen = JSON.parse(JSON.stringify(CONFIG_SCHEMA));
+  const names = rooms.map((r) => choiceTitle(r.name || `Room ${r.id}`));
+  const choices = new Map(rooms.map((r, i) => [
+    String(r.id), names.filter((n) => n === names[i]).length > 1 ? `${names[i]} (${r.id})` : names[i],
+  ]));
+  const known = new Set(rooms.flatMap((r) => [roomKey(r.id), roomKey(r.name)]));
+  for (const entry of Array.isArray(hiddenRooms) ? hiddenRooms : []) {
+    const room = entry !== null && typeof entry === 'object' ? String(entry.room ?? '') : '';
+    if (!room.trim() || choices.has(room)) continue;
+    const note = lang === 'fr' ? 'introuvable dans tado' : 'not found in tado';
+    choices.set(room, known.has(roomKey(room)) ? choiceTitle(room) : `${choiceTitle(room)} (${note})`);
+  }
+  const field = screen.schema.properties.rooms.properties.hiddenRooms.items.properties.room;
+  delete field.placeholder;
+  field.oneOf = [...choices].map(([value, title]) => ({ title, enum: [value] }));
+  return screen;
+}
 
 class TadoXPlatform {
   constructor(log, config, api) {
@@ -400,6 +474,12 @@ class TadoXPlatform {
       this.roomBattery = false;
     }
     this.roomsEnabled = this.roomTemperature || this.roomHumidity || this.roomWindow || this.roomThermostat;
+    // Rooms, or some of their sensors, kept out of HomeKit, by tado name or id. Entries without a room are skipped.
+    this.hiddenRooms = (Array.isArray(roomsCfg.hiddenRooms) ? roomsCfg.hiddenRooms : [])
+      .map(parseHiddenRoom)
+      .filter(Boolean);
+    this.roomListTries = ROOM_LIST_TRIES;
+    this.screenWritten = null; // last settings screen written, to write it only when the rooms change
     this.lowBatteryRooms = new Map(); // room id -> true when a device of the room reports a low battery
     this.devicesFetchedAt = 0;
     this.missingReads = new Map(); // accessory UUID -> reads in a row without this room, since the start
@@ -576,7 +656,9 @@ class TadoXPlatform {
     }
 
     if (this.enabled.length === 0 && !this.roomsEnabled) {
-      this.log.warn('No sensor enabled in the config.');
+      this.log.warn('Nothing is enabled: turn on at least one item in the plugin settings (Rooms, Hot water or Heat pump heating), then restart Homebridge.');
+      // Restart loop: no read at all, this one is only a convenience
+      if (this.startDelay() === 0) await this.readRoomListAlone();
       return;
     }
 
@@ -936,16 +1018,112 @@ class TadoXPlatform {
     }
   }
 
+  // What a room shows in HomeKit: the items enabled for every room, minus the ones hidden for this room
+  roomItems(room) {
+    const items = {
+      thermostat: this.roomThermostat, temperature: this.roomTemperature, humidity: this.roomHumidity, window: this.roomWindow,
+    };
+    const keys = [roomKey(room.id), roomKey(room.name)];
+    for (const h of this.hiddenRooms) {
+      // The whole entry is tried first: a room name may contain ":"
+      if (keys.includes(h.key)) return {};
+      if (h.items && keys.includes(h.room)) for (const item of h.items) items[item] = false;
+    }
+    return items;
+  }
+
+  // Hidden as a whole, or nothing left to show
+  isHiddenRoom(room) {
+    return !Object.values(this.roomItems(room)).some(Boolean);
+  }
+
+  // An entry that matches nothing is probably a typing error: log what was typed, so that it can be corrected.
+  // Only the user's own text is logged, never the room names read from tado (personal data).
+  checkHiddenRooms(rooms) {
+    const keys = new Set(rooms.flatMap((r) => [roomKey(r.id), roomKey(r.name)]));
+    for (const h of this.hiddenRooms) {
+      if (h.warned || keys.has(h.key) || (h.items && keys.has(h.room))) continue;
+      h.warned = true;
+      const fr = this.lang === 'fr';
+      const quote = (text) => `"${text.replace(/\p{C}/gu, ' ').slice(0, 60)}"`; // one short line, whatever was typed
+      const where = fr ? `(rooms.hiddenRooms, entrée ${h.position})` : `(rooms.hiddenRooms, entry ${h.position})`;
+      const accepted = `${h.choice ? 'all, ' : ''}temperature, humidity, openWindow, thermostat`;
+      if (keys.has(h.room)) {
+        const typed = h.unknown.map(quote).join(', ') || '""';
+        this.log.warn(fr
+          ? `Tado ne reconnaît pas le capteur ${typed} ${where}. Entrée ignorée. Capteurs possibles : ${accepted}.`
+          : `Tado does not recognise the sensor ${typed} ${where}. Entry ignored. Possible sensors: ${accepted}.`);
+      } else {
+        this.log.warn(fr
+          ? `Tado ne reconnaît pas la pièce ${quote(h.rawRoom)} ${where}. Vérifiez son nom dans l'app tado.`
+          : `Tado does not recognise the room ${quote(h.rawRoom)} ${where}. Check its name in the tado app.`);
+      }
+    }
+  }
+
+  // When no enabled item reads the rooms: reads them once per start, only to list them in the settings screen.
+  // Returns true when there is nothing left to try. A failure never touches the accessories.
+  async readRoomList() {
+    if (this.roomListTries <= 0) return true;
+    this.roomListTries -= 1;
+    try {
+      const rooms = await this.apiGet('/homes/{homeId}/rooms');
+      if (!Array.isArray(rooms)) throw new Error('unexpected answer from tado for the rooms');
+      this.roomListTries = 0;
+      this.updateSettingsScreen(rooms);
+      return true;
+    } catch (e) {
+      this.log.warn(`List of rooms for the plugin settings not read: ${e.message}`);
+      return this.roomListTries <= 0;
+    }
+  }
+
+  // Nothing enabled, so no regular reading: this also shows the authorisation link on a new installation
+  async readRoomListAlone() {
+    if (await this.readRoomList() || this.authStopped) return;
+    setTimeout(() => this.readRoomListAlone(), LOGIN_RETRY_MS);
+  }
+
+  // Gives the Homebridge UI a settings screen where the rooms are chosen from a list. A failure only leaves the
+  // screen with a text field: it must never stop the readings.
+  updateSettingsScreen(rooms) {
+    const known = rooms.filter((r) => r != null && r.id != null);
+    if (!known.length) return;
+    try {
+      const screen = buildSettingsScreen(known, (this.config.rooms || {}).hiddenRooms, this.lang);
+      const text = JSON.stringify(screen);
+      if (text === this.screenWritten) return;
+      this.screenWritten = text; // also after a failure: one error in the log, not one per read
+      if (!this.writePrivateFile(SCREEN_FILE, screen)) return;
+      for (const name of fs.readdirSync(this.storage)) { // screens of the previous versions
+        if (name !== SCREEN_FILE && SCREEN_FILES.test(name)) fs.unlinkSync(path.join(this.storage, name));
+      }
+    } catch (e) {
+      this.log.warn(`Could not update the list of rooms in the settings screen: ${e.message}`);
+    }
+  }
+
   // One accessory per tado room, created from the first /rooms answer and kept in sync
   syncRooms(rooms) {
     const { Service, Characteristic: C, uuid } = this.api.hap;
     const names = NAMES[this.lang];
-    const seen = new Set();
+    const seen = new Set(); // every room of the answer, hidden ones included: they are not missing
+    const known = rooms.filter((r) => r != null && r.id != null);
+    if (known.length) this.checkHiddenRooms(known);
 
-    for (const room of rooms) {
-      if (room == null || room.id == null) continue;
+    for (const room of known) {
       const id = uuid.generate(`${UUID_PREFIX}-${this.homeId}-room-${room.id}`);
       seen.add(id);
+      const items = this.roomItems(room);
+      if (this.isHiddenRoom(room)) {
+        const shown = this.cached.get(id);
+        if (shown) {
+          this.removeRoomAccessory(id, shown, room.id);
+          if (this.savedHistories) delete this.savedHistories[id];
+          this.log.info('Removed a room accessory (hidden in the settings)');
+        }
+        continue;
+      }
       const roomName = String(room.name || `Room ${room.id}`).trim();
 
       let acc = this.cached.get(id);
@@ -977,21 +1155,23 @@ class TadoXPlatform {
         return svc;
       };
       const entry = {};
-      if (this.roomThermostat) {
+      if (items.thermostat) {
         wanted.add(`${Service.Thermostat.UUID}:thermostat`);
         let t = acc.getServiceById(Service.Thermostat, 'thermostat');
         if (!t) t = acc.addService(Service.Thermostat, roomName, 'thermostat');
         if (typeof t.setPrimaryService === 'function') t.setPrimaryService(true);
         this.wireThermostat(room.id, t);
         entry.thermostat = t;
+      } else {
+        this.wiredThermostats.delete(room.id); // its service is removed below: wire a new one if it comes back
       }
-      if (this.roomTemperature) {
-        entry.temperature = add(Service.TemperatureSensor, 'temperature', names.roomTemperature, !this.roomThermostat);
+      if (items.temperature) {
+        entry.temperature = add(Service.TemperatureSensor, 'temperature', names.roomTemperature, !items.thermostat);
         entry.temperature.getCharacteristic(C.CurrentTemperature).setProps({ minValue: -50, maxValue: 100, minStep: 0.1 });
         this.eveUnits(entry.temperature);
       }
-      if (this.roomHumidity) entry.humidity = add(Service.HumiditySensor, 'humidity', names.roomHumidity, !this.roomThermostat && !this.roomTemperature);
-      if (this.roomWindow) entry.window = add(Service.ContactSensor, 'openWindow', names.roomWindow, !this.roomThermostat && !this.roomTemperature && !this.roomHumidity);
+      if (items.humidity) entry.humidity = add(Service.HumiditySensor, 'humidity', names.roomHumidity, !items.thermostat && !items.temperature);
+      if (items.window) entry.window = add(Service.ContactSensor, 'openWindow', names.roomWindow, !items.thermostat && !items.temperature && !items.humidity);
       const fields = [
         ...(entry.temperature || entry.thermostat ? ['temperature'] : []),
         ...(entry.humidity || entry.thermostat ? ['humidity'] : []),
@@ -1067,31 +1247,38 @@ class TadoXPlatform {
         return;
       }
     }
+    this.removeRoomAccessory(id, acc, otherHome ? undefined : roomId);
+    this.log.info(otherHome ? 'Removed a room accessory (from another tado home)' : 'Removed a room accessory (room no longer in tado)');
+  }
+
+  // roomId is left out for a room of another home: the same id may be used by a room of this one
+  removeRoomAccessory(id, acc, roomId) {
     this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [acc]);
     this.cached.delete(id);
     this.histories.delete(id);
     this.missingReads.delete(id);
-    if (!otherHome) {
-      this.roomServices.delete(roomId);
-      this.wiredThermostats.delete(roomId); // wired again if the room comes back
-    }
-    this.log.info(otherHome ? 'Removed a room accessory (from another tado home)' : 'Removed a room accessory (room no longer in tado)');
+    if (roomId === undefined) return;
+    this.roomServices.delete(roomId);
+    this.wiredThermostats.delete(roomId); // wired again if the room comes back
   }
 
   // Short room summary for the log, without room names
-  roomSummary(rooms) {
+  roomSummary(allRooms) {
+    const rooms = allRooms.filter((r) => r != null && !this.isHiddenRoom(r));
+    if (!rooms.length) return null;
+    const showing = (item) => rooms.filter((r) => this.roomItems(r)[item]);
     const parts = [];
     if (this.roomTemperature) {
-      const t = rooms.map((r) => num(get(r, 'sensorDataPoints.insideTemperature.value'))).filter((x) => x !== undefined);
+      const t = showing('temperature').map((r) => num(get(r, 'sensorDataPoints.insideTemperature.value'))).filter((x) => x !== undefined);
       if (t.length) parts.push(`temperature ${Math.min(...t)}-${Math.max(...t)} °C`);
     }
     if (this.roomHumidity) {
-      const h = rooms.map((r) => num(get(r, 'sensorDataPoints.humidity.percentage'))).filter((x) => x !== undefined);
+      const h = showing('humidity').map((r) => num(get(r, 'sensorDataPoints.humidity.percentage'))).filter((x) => x !== undefined);
       if (h.length) parts.push(`humidity ${Math.min(...h)}-${Math.max(...h)} %`);
     }
-    if (this.roomWindow) parts.push(`open windows ${rooms.filter((r) => r.openWindow != null).length}`);
-    if (this.roomThermostat) parts.push(`heating ${rooms.filter((r) => (num(get(r, 'heatingPower.percentage')) || 0) > 0).length}`);
-    if (this.roomBattery) parts.push(`low batteries ${[...this.lowBatteryRooms.values()].filter(Boolean).length}`);
+    if (this.roomWindow) parts.push(`open windows ${showing('window').filter((r) => r.openWindow != null).length}`);
+    if (this.roomThermostat) parts.push(`heating ${showing('thermostat').filter((r) => (num(get(r, 'heatingPower.percentage')) || 0) > 0).length}`);
+    if (this.roomBattery) parts.push(`low batteries ${rooms.filter((r) => this.lowBatteryRooms.get(r.id) === true).length}`);
     return parts.length ? `Rooms=${rooms.length} (${parts.join(', ')})` : null;
   }
 
@@ -1137,7 +1324,7 @@ class TadoXPlatform {
             this.noHeatPump = true;
             this.log.warn(`No Heat Pump Optimizer X found in this tado home (${HEAT_PUMP_404_LIMIT} answers "not found" in a row): `
               + 'hot water and heat pump heating items are stopped until Homebridge restarts. Turn them off in the plugin '
-              + 'settings if you have none (the hot water temperature is on by default); room items keep working.');
+              + 'settings if you have none; room items keep working.');
           } else {
             this.log.warn(`tado answered "not found" for the Heat Pump Optimizer X (${this.heatPump404}/${HEAT_PUMP_404_LIMIT}).`);
           }
@@ -1169,12 +1356,14 @@ class TadoXPlatform {
           : value;
       summary.push(`${s.name}=${shown}`);
     }
+    if (Array.isArray(data._rooms)) this.updateSettingsScreen(data._rooms);
     if (this.roomsEnabled && Array.isArray(data._rooms)) {
       if (this.roomBattery) await this.refreshDevices();
       this.syncRooms(data._rooms);
       const rs = this.roomSummary(data._rooms);
       if (rs) summary.push(rs);
     }
+    if (!this.needsRooms) await this.readRoomList();
     this.recordEveHistory();
     const line = summary.join(' | ');
     const changed = line !== this.lastSummary;

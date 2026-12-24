@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Changed: the hot water temperature sensor is now off by default**, as the settings screen already showed. If your `config.json` has no `hotWater.temperature.enabled` key and you use this sensor, add `"hotWater": { "temperature": { "enabled": true } }` **before updating**: otherwise the sensor is removed from HomeKit, with its automations. Homes without a Heat Pump Optimizer X are no longer asked for one by default.
+- Settings screen reorganised: Rooms first (sensors, thermostats, boost of all rooms, exceptions), then Hot water, Heat pump heating, Home and Eve apps, Advanced. Separate accessories are only offered for enabled items. The existing keys of `config.json` do not change.
+- Clearer log message when nothing is enabled.
+- **Hidden rooms** (`rooms.hiddenRooms`): keep chosen tado rooms, or only some of their sensors, out of HomeKit. In the settings, click **Add**, then choose the room and the sensor from lists filled with your own tado rooms. The rooms are read once at each start even if no enabled item needs them (one tado call), so the list is ready after the authorisation. For this, the names of your rooms are written in the Homebridge storage folder (`.homebridge-tado-x-v<version>.schema.json`, mode 600). Hiding a room removes its accessory, with its automations and Eve history. It still counts in the average temperature of the heating tile and is still boosted by the boost switch.
+
 ## 0.19.2
 
 - Fixed: choosing "Heat" on a room thermostat tile that is off did nothing until the temperature was changed too. The room now turns on at its last setpoint (20 °C if it was never seen). The room is read again first (one more tado call), so a change made in the tado app is taken into account; a room already on is left as it is.

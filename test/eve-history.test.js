@@ -14,7 +14,7 @@ test.afterEach(() => { global.setInterval = realSetInterval; Date.now = realNow;
 
 const T0 = Date.UTC(2026, 11, 21, 8, 0, 0);
 const MIN = 60000;
-const base = { platform: 'TadoX', homeId: '1234567', eveHistory: true };
+const base = { platform: 'TadoX', homeId: '1234567', eveHistory: true, hotWater: { temperature: { enabled: true } } };
 const FILE = 'tado-x-eve-history.json';
 
 // Reads a transfer the way Eve does

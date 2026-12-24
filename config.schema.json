@@ -2,6 +2,7 @@
   "pluginAlias": "TadoX",
   "pluginType": "platform",
   "singular": true,
+  "dynamicSchemaVersion": "0.19.2",
   "headerDisplay": "Unofficial plugin using the undocumented hops.tado.com API. Not affiliated with tado GmbH.\n\n**Read-only by default**: nothing can be changed from HomeKit until you enable a switch or a \"can be changed from HomeKit\" option.",
   "footerDisplay": "See README.md and SECURITY.md.",
   "schema": {
@@ -386,6 +387,57 @@
       "rooms": {
         "type": "object",
         "properties": {
+          "hiddenRooms": {
+            "title": "Hidden rooms and sensors",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "room": {
+                  "title": "Room",
+                  "type": "string",
+                  "placeholder": "Laundry"
+                },
+                "sensor": {
+                  "title": "Hide",
+                  "type": "string",
+                  "default": "all",
+                  "oneOf": [
+                    {
+                      "title": "All",
+                      "enum": [
+                        "all"
+                      ]
+                    },
+                    {
+                      "title": "Temperature",
+                      "enum": [
+                        "temperature"
+                      ]
+                    },
+                    {
+                      "title": "Humidity",
+                      "enum": [
+                        "humidity"
+                      ]
+                    },
+                    {
+                      "title": "Window",
+                      "enum": [
+                        "openWindow"
+                      ]
+                    },
+                    {
+                      "title": "Thermostat",
+                      "enum": [
+                        "thermostat"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "temperature": {
             "type": "object",
             "properties": {
@@ -537,8 +589,117 @@
   },
   "layout": [
     "homeId",
-    "name",
     "language",
+    {
+      "type": "fieldset",
+      "title": "Rooms",
+      "description": "One accessory per tado room, to place in the matching HomeKit room.",
+      "expandable": true,
+      "expanded": false,
+      "items": [
+        {
+          "type": "help",
+          "helpvalue": "<p class=\"help-block\"><strong>Sensors</strong></p>"
+        },
+        "rooms.temperature.enabled",
+        "rooms.humidity.enabled",
+        "rooms.openWindow.enabled",
+        "rooms.lowBattery.enabled",
+        {
+          "type": "help",
+          "helpvalue": "<p class=\"help-block\"><strong>Thermostats</strong></p>"
+        },
+        "rooms.thermostats.hidden",
+        {
+          "key": "rooms.thermostats.writable",
+          "condition": {
+            "functionBody": "try { return model.rooms.thermostats.hidden === false; } catch (e) { return false; }"
+          }
+        },
+        {
+          "type": "flex",
+          "flex-flow": "row wrap",
+          "items": [
+            {
+              "key": "rooms.thermostats.termination",
+              "flex": "1 1 60%",
+              "condition": {
+                "functionBody": "try { return model.rooms.thermostats.hidden === false && model.rooms.thermostats.writable === true; } catch (e) { return false; }"
+              }
+            },
+            {
+              "key": "rooms.thermostats.timerMinutes",
+              "flex": "1 1 35%",
+              "condition": {
+                "functionBody": "try { return model.rooms.thermostats.hidden === false && model.rooms.thermostats.writable === true && model.rooms.thermostats.termination === 'TIMER'; } catch (e) { return false; }"
+              }
+            }
+          ]
+        },
+        {
+          "type": "help",
+          "helpvalue": "<p class=\"help-block\"><strong>All rooms</strong><br>These items act on, or watch, the whole home. In the Home app they are grouped with the other heating items, in the Heating accessory, not in a room.</p>"
+        },
+        {
+          "type": "flex",
+          "flex-flow": "row wrap",
+          "items": [
+            {
+              "key": "heating.boost.enabled",
+              "title": "Boost switch — boosts ALL rooms; OFF resumes the schedule and cancels manual overrides (+1 API call per read)",
+              "flex": "1 1 45%"
+            },
+            {
+              "key": "heating.boost.name",
+              "flex": "1 1 50%"
+            }
+          ]
+        },
+        {
+          "type": "flex",
+          "flex-flow": "row wrap",
+          "items": [
+            {
+              "key": "heating.boostActive.enabled",
+              "title": "Boost active (occupancy, +1 API call per read)",
+              "flex": "1 1 45%"
+            },
+            {
+              "key": "heating.boostActive.name",
+              "flex": "1 1 50%"
+            }
+          ]
+        },
+        {
+          "type": "help",
+          "helpvalue": "<p class=\"help-block\"><strong>Exceptions</strong><br>Rooms, or sensors of a room, to keep out of HomeKit. Your tado rooms are listed after the first read; until then, type the room name as in the tado app. <strong>Hiding a room removes its accessory, with its automations and Eve history</strong>; showing it again does not bring them back.</p>"
+        },
+        {
+          "key": "rooms.hiddenRooms",
+          "type": "array",
+          "startEmpty": true,
+          "buttonText": "Add",
+          "items": [
+            {
+              "type": "section",
+              "notitle": true,
+              "displayFlex": true,
+              "flex-direction": "row",
+              "items": [
+                {
+                  "key": "rooms.hiddenRooms[].room",
+                  "flex": "1 1 50%"
+                },
+                {
+                  "key": "rooms.hiddenRooms[].sensor",
+                  "flex": "1 1 50%"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
     {
       "type": "fieldset",
       "title": "Hot water (Heat Pump Optimizer X)",
@@ -705,7 +866,7 @@
     },
     {
       "type": "fieldset",
-      "title": "Heating (tile, setpoint and running need a Heat Pump Optimizer X)",
+      "title": "Heat pump heating (Heat Pump Optimizer X)",
       "expandable": true,
       "expanded": false,
       "items": [
@@ -792,142 +953,112 @@
               "flex": "1 1 50%"
             }
           ]
-        },
-        {
-          "type": "flex",
-          "flex-flow": "row wrap",
-          "items": [
-            {
-              "key": "heating.boostActive.enabled",
-              "title": "Boost active (occupancy, +1 API call per read)",
-              "flex": "1 1 45%"
-            },
-            {
-              "key": "heating.boostActive.name",
-              "flex": "1 1 50%"
-            }
-          ]
-        },
-        {
-          "type": "help",
-          "helpvalue": "<p class=\"help-block\"><strong>Controls</strong></p>"
-        },
-        {
-          "type": "flex",
-          "flex-flow": "row wrap",
-          "items": [
-            {
-              "key": "heating.boost.enabled",
-              "title": "Boost switch — boosts ALL rooms; OFF resumes the schedule and cancels manual overrides (+1 API call per read)",
-              "flex": "1 1 45%"
-            },
-            {
-              "key": "heating.boost.name",
-              "flex": "1 1 50%"
-            }
-          ]
         }
       ]
     },
     {
       "type": "fieldset",
-      "title": "Rooms",
-      "description": "One accessory per tado room, to place in the matching HomeKit room.",
+      "title": "Home and Eve apps",
+      "description": "Hot water items go inside the hot water tile, heating items inside the heating tile (or one Heating accessory when 2+ are enabled). Tick an item to keep it as its own accessory. Only the items you enabled are listed.",
       "expandable": true,
       "expanded": false,
       "items": [
-        "rooms.temperature.enabled",
-        "rooms.humidity.enabled",
-        "rooms.openWindow.enabled",
-        "rooms.lowBattery.enabled",
-        "rooms.thermostats.hidden",
         {
-          "key": "rooms.thermostats.writable",
+          "type": "help",
+          "helpvalue": "<p class=\"help-block\"><strong>Separate accessories: hot water</strong></p>",
           "condition": {
-            "functionBody": "try { return model.rooms.thermostats.hidden === false; } catch (e) { return false; }"
+            "functionBody": "try { return ['temperature', 'setpoint', 'heating', 'tankFull', 'boostActive', 'boost', 'power'].some(function (k) { return (model.hotWater[k] || {}).enabled === true; }); } catch (e) { return false; }"
           }
         },
         {
-          "type": "flex",
-          "flex-flow": "row wrap",
-          "items": [
-            {
-              "key": "rooms.thermostats.termination",
-              "flex": "1 1 60%",
-              "condition": {
-                "functionBody": "try { return model.rooms.thermostats.hidden === false && model.rooms.thermostats.writable === true; } catch (e) { return false; }"
-              }
-            },
-            {
-              "key": "rooms.thermostats.timerMinutes",
-              "flex": "1 1 35%",
-              "condition": {
-                "functionBody": "try { return model.rooms.thermostats.hidden === false && model.rooms.thermostats.writable === true && model.rooms.thermostats.termination === 'TIMER'; } catch (e) { return false; }"
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "type": "fieldset",
-      "title": "Layout in the Home app",
-      "description": "Hot water items go inside the hot water tile, heating items inside the heating tile (or one Heating accessory when 2+ are enabled). Tick an item to keep it as its own accessory.",
-      "expandable": true,
-      "expanded": false,
-      "items": [
-        {
-          "type": "help",
-          "helpvalue": "<p class=\"help-block\"><strong>Hot water</strong></p>"
-        },
-        {
           "key": "hotWater.temperature.separate",
-          "title": "Water temperature"
+          "title": "Water temperature",
+          "condition": {
+            "functionBody": "try { return model.hotWater.temperature.enabled === true; } catch (e) { return false; }"
+          }
         },
         {
           "key": "hotWater.setpoint.separate",
-          "title": "Setpoint"
+          "title": "Setpoint",
+          "condition": {
+            "functionBody": "try { return model.hotWater.setpoint.enabled === true; } catch (e) { return false; }"
+          }
         },
         {
           "key": "hotWater.heating.separate",
-          "title": "Heating"
+          "title": "Heating",
+          "condition": {
+            "functionBody": "try { return model.hotWater.heating.enabled === true; } catch (e) { return false; }"
+          }
         },
         {
           "key": "hotWater.tankFull.separate",
-          "title": "Tank full"
+          "title": "Tank full",
+          "condition": {
+            "functionBody": "try { return model.hotWater.tankFull.enabled === true; } catch (e) { return false; }"
+          }
         },
         {
           "key": "hotWater.boostActive.separate",
-          "title": "Boost active"
+          "title": "Boost active",
+          "condition": {
+            "functionBody": "try { return model.hotWater.boostActive.enabled === true; } catch (e) { return false; }"
+          }
         },
         {
           "key": "hotWater.boost.separate",
-          "title": "Boost switch"
+          "title": "Boost switch",
+          "condition": {
+            "functionBody": "try { return model.hotWater.boost.enabled === true; } catch (e) { return false; }"
+          }
         },
         {
           "key": "hotWater.power.separate",
-          "title": "On/off switch"
+          "title": "On/off switch",
+          "condition": {
+            "functionBody": "try { return model.hotWater.power.enabled === true; } catch (e) { return false; }"
+          }
         },
         {
           "type": "help",
-          "helpvalue": "<p class=\"help-block\"><strong>Heating</strong></p>"
+          "helpvalue": "<p class=\"help-block\"><strong>Separate accessories: heating</strong></p>",
+          "condition": {
+            "functionBody": "try { return ['setpoint', 'active', 'boostActive', 'boost'].some(function (k) { return (model.heating[k] || {}).enabled === true; }); } catch (e) { return false; }"
+          }
         },
         {
           "key": "heating.setpoint.separate",
-          "title": "Setpoint"
+          "title": "Setpoint",
+          "condition": {
+            "functionBody": "try { return model.heating.setpoint.enabled === true; } catch (e) { return false; }"
+          }
         },
         {
           "key": "heating.active.separate",
-          "title": "Heating running"
+          "title": "Heating running",
+          "condition": {
+            "functionBody": "try { return model.heating.active.enabled === true; } catch (e) { return false; }"
+          }
         },
         {
           "key": "heating.boostActive.separate",
-          "title": "Boost active"
+          "title": "Boost active",
+          "condition": {
+            "functionBody": "try { return model.heating.boostActive.enabled === true; } catch (e) { return false; }"
+          }
         },
         {
           "key": "heating.boost.separate",
-          "title": "Boost switch"
-        }
+          "title": "Boost switch",
+          "condition": {
+            "functionBody": "try { return model.heating.boost.enabled === true; } catch (e) { return false; }"
+          }
+        },
+        {
+          "type": "help",
+          "helpvalue": "<p class=\"help-block\"><strong>Eve app</strong></p>"
+        },
+        "eveHistory"
       ]
     },
     {
@@ -938,9 +1069,9 @@
       "items": [
         "pollSeconds",
         "dailyCallLimit",
-        "eveHistory",
         "logReadings",
-        "discover"
+        "discover",
+        "name"
       ]
     }
   ]

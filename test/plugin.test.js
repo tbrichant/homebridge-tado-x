@@ -5,14 +5,15 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const { makePlatform, fixture, tick } = require('./helpers');
-const { SENSORS, redact, validateSchedule } = require('..')._internal;
+const { SENSORS, redact, validateSchedule, SCREEN_FILE } = require('..')._internal;
+const schema = require('../config.schema.json');
 
 // Timers are kept short so intervals and debounce do not slow the tests down
 const realSetInterval = global.setInterval;
 test.beforeEach(() => { global.setInterval = () => 0; });
 test.after(() => { global.setInterval = realSetInterval; });
 
-const base = { platform: 'TadoX', homeId: '1234567' };
+const base = { platform: 'TadoX', homeId: '1234567', hotWater: { temperature: { enabled: true } } };
 
 test('read() returns the expected values from a real heat pump response', () => {
   const hp = fixture('heatPump.json');
@@ -164,9 +165,9 @@ test('broken schedule from tado: nothing is sent', async () => {
 
 test('hot water boost switch sits inside the heater tile and works', async () => {
   const { platform, state, Characteristic } = makePlatform({
-    ...base, hotWater: { heater: { enabled: true }, boost: { enabled: true } },
+    ...base, hotWater: { heater: { enabled: true }, temperature: { enabled: true }, boost: { enabled: true } },
   });
-  // Water temperature (on by default) now also goes inside the tile: one accessory only
+  // Water temperature also goes inside the tile: one accessory only
   assert.strictEqual(state.registered.length, 1);
   const tile = state.registered[0];
   assert.ok(tile.services.some((s) => s.UUID === 'Switch' && s.subtype === 'dhwBoostSwitch'));
@@ -476,6 +477,186 @@ test('a room removed then back in tado gets a working thermostat', () => {
   assert.strictEqual(removed.length, 1);
   sync(28, state.rooms);
   assert.strictEqual(typeof platform.roomServices.get(id).thermostat.getCharacteristic('TargetTemperature').setHandler, 'function');
+});
+
+test('hidden rooms: matched by name or id, the others are kept', () => {
+  for (const entry of [' BEDROOM 1 ', '1', 1]) {
+    const { platform, state, sync } = roomClock({ rooms: { humidity: { enabled: true }, hiddenRooms: ['', null, entry] } });
+    sync(0, state.rooms);
+    assert.deepStrictEqual([...platform.roomServices.keys()], [2]);
+    assert.ok(!state.logs.some((l) => l.msg.includes('hiddenRooms')));
+    assert.ok(platform.roomSummary(state.rooms).startsWith('Rooms=1 '));
+  }
+});
+
+test('hiding every room removes the accessories at once, without the empty answer warning', () => {
+  const first = roomClock();
+  first.sync(0, first.state.rooms);
+  const second = roomClock({ rooms: { humidity: { enabled: true }, hiddenRooms: ['1', '2'] } });
+  for (const a of first.state.registered.filter((x) => x.context.roomId != null)) second.platform.configureAccessory(a);
+  second.sync(0, second.state.rooms);
+  assert.strictEqual(second.removed.length, 2);
+  assert.strictEqual(second.platform.roomServices.size, 0);
+  assert.strictEqual(second.platform.roomSummary(second.state.rooms), null);
+  assert.ok(!second.state.logs.some((l) => l.msg.includes('no room at all')));
+});
+
+const ALL_ROOM_ITEMS = {
+  temperature: { enabled: true }, humidity: { enabled: true }, openWindow: { enabled: true }, thermostats: { hidden: false, writable: true },
+};
+const shownItems = (platform, id) => Object.keys(platform.roomServices.get(id) || {}).sort();
+
+test('several sensors of a room can be hidden, in one entry or several', () => {
+  for (const hiddenRooms of [['Bedroom 1:humidity,openWindow'], [' bedroom 1 : OpenWindow , humidity '], ['1:humidity', 'Bedroom 1:openWindow']]) {
+    const { platform, state, sync } = roomClock({ rooms: { ...ALL_ROOM_ITEMS, hiddenRooms } });
+    sync(0, state.rooms);
+    assert.deepStrictEqual(shownItems(platform, 1), ['temperature', 'thermostat']);
+    assert.deepStrictEqual(shownItems(platform, 2), ['humidity', 'temperature', 'thermostat', 'window']);
+    assert.ok(platform.roomSummary(state.rooms).includes('humidity 68-68 %'));
+    assert.ok(!state.logs.some((l) => l.msg.includes('hiddenRooms')));
+  }
+});
+
+test('hiding sensors keeps the accessory and removes only their services', () => {
+  const first = roomClock({ rooms: ALL_ROOM_ITEMS });
+  first.sync(0, first.state.rooms);
+  const accs = first.state.registered.filter((x) => x.context.roomId != null);
+  const second = roomClock({ rooms: { ...ALL_ROOM_ITEMS, hiddenRooms: ['1:thermostat,humidity'] } });
+  for (const a of accs) second.platform.configureAccessory(a);
+  second.sync(0, second.state.rooms);
+  assert.strictEqual(second.removed.length, 0);
+  const subtypes = accs.find((a) => a.context.roomId === 1).services.map((s) => s.subtype).filter(Boolean).sort();
+  assert.deepStrictEqual(subtypes, ['openWindow', 'temperature']);
+  assert.strictEqual(second.platform.roomServices.get(1).temperature.primary, true);
+});
+
+test('a room with every enabled sensor hidden is removed', () => {
+  const first = roomClock();
+  first.sync(0, first.state.rooms);
+  const second = roomClock({ rooms: { humidity: { enabled: true }, hiddenRooms: ['1:humidity'] } });
+  for (const a of first.state.registered.filter((x) => x.context.roomId != null)) second.platform.configureAccessory(a);
+  second.sync(0, second.state.rooms);
+  assert.strictEqual(second.removed.length, 1);
+  assert.deepStrictEqual([...second.platform.roomServices.keys()], [2]);
+});
+
+test('hidden sensors: unknown name reported and ignored, room name with a colon accepted', () => {
+  const bad = roomClock({ rooms: { ...ALL_ROOM_ITEMS, hiddenRooms: ['Bedroom 1:humidity,humidty'] } });
+  bad.sync(0, bad.state.rooms); bad.sync(1, bad.state.rooms);
+  assert.strictEqual(shownItems(bad.platform, 1).length, 4);
+  const warnings = bad.state.logs.filter((l) => l.msg.includes('hiddenRooms'));
+  assert.strictEqual(warnings.length, 1);
+  assert.ok(warnings[0].msg.includes('does not recognise the sensor "humidty"') && !warnings[0].msg.includes('Bedroom'));
+
+  const colon = roomClock({ rooms: { ...ALL_ROOM_ITEMS, hiddenRooms: ['Floor 1: Office', 'Floor 1: Attic:humidity'] } });
+  const [a, b] = colon.state.rooms;
+  colon.sync(0, [{ ...a, name: 'Floor 1: Office' }, { ...b, name: 'Floor 1: Attic' }]);
+  assert.strictEqual(colon.platform.roomServices.has(1), false);
+  assert.deepStrictEqual(shownItems(colon.platform, 2), ['temperature', 'thermostat', 'window']);
+});
+
+test('a hidden room still counts in the average temperature', async () => {
+  const run = async (hiddenRooms) => {
+    const { platform } = makePlatform({
+      ...base, heating: { heater: { enabled: true, temperatureSource: 'average' } }, rooms: { humidity: { enabled: true }, hiddenRooms },
+    });
+    await platform.start();
+    return platform.services.heatingHeater.value('CurrentTemperature');
+  };
+  const all = await run([]);
+  assert.strictEqual(typeof all, 'number');
+  assert.strictEqual(await run(['1']), all);
+});
+
+test('a hidden room entry that matches nothing is reported once, with what was typed', () => {
+  const { state, sync } = roomClock({ rooms: { humidity: { enabled: true }, hiddenRooms: ['1', 'Alice'] } });
+  sync(0, []);
+  assert.ok(!state.logs.some((l) => l.msg.includes('hiddenRooms')));
+  sync(1, state.rooms); sync(2, state.rooms);
+  const warnings = state.logs.filter((l) => l.msg.includes('hiddenRooms'));
+  assert.strictEqual(warnings.length, 1);
+  assert.ok(warnings[0].msg.includes('does not recognise the room "Alice"') && warnings[0].msg.includes('entry 2'));
+  assert.ok(!state.logs.some((l) => l.msg.includes('Bedroom'))); // names read from tado stay out of the log
+});
+
+test('hidden rooms: messages in French, one line, room and sensor told apart', () => {
+  const { state, sync } = roomClock({
+    language: 'fr', rooms: { ...ALL_ROOM_ITEMS, hiddenRooms: ['Salonn:humidity', '1:Humidty,temperature,Foo', 'A\nB', '2:'] },
+  });
+  sync(0, state.rooms);
+  const w = state.logs.filter((l) => l.msg.includes('hiddenRooms')).map((l) => l.msg);
+  assert.strictEqual(w.length, 4);
+  assert.ok(w[0].startsWith('Tado ne reconnaît pas la pièce "Salonn" '));
+  assert.ok(w[1].startsWith('Tado ne reconnaît pas le capteur "Humidty", "Foo" '));
+  assert.ok(w[2].startsWith('Tado ne reconnaît pas la pièce "A B" '));
+  assert.ok(w[3].startsWith('Tado ne reconnaît pas le capteur "" '));
+});
+
+test('hidden rooms chosen in the settings screen: whole room or one sensor, by number or name', () => {
+  const hiddenRooms = [{ room: '1', sensor: 'all' }, { room: ' BATHROOM ', sensor: 'openWindow' }, { room: '2', sensor: 'humidity' }, {}, { sensor: 'all' }];
+  const { platform, state, sync } = roomClock({ rooms: { ...ALL_ROOM_ITEMS, hiddenRooms } });
+  sync(0, state.rooms);
+  assert.strictEqual(platform.roomServices.has(1), false);
+  assert.deepStrictEqual(shownItems(platform, 2), ['temperature', 'thermostat']);
+  assert.ok(!state.logs.some((l) => l.msg.includes('hiddenRooms')));
+});
+
+test('hidden rooms chosen in the settings screen: no or unknown sensor hides nothing and is reported', () => {
+  const hiddenRooms = [{ room: '1' }, { room: '1', sensor: 'humidty' }, { room: 'Alice', sensor: 'all' }, { room: 'Bob', sensor: 'humidity' }];
+  const { platform, state, sync } = roomClock({ rooms: { ...ALL_ROOM_ITEMS, hiddenRooms } });
+  sync(0, state.rooms);
+  assert.strictEqual(shownItems(platform, 1).length, 4);
+  const w = state.logs.filter((l) => l.msg.includes('hiddenRooms')).map((l) => l.msg);
+  assert.strictEqual(w.length, 4);
+  assert.ok(w[0].includes('the sensor ""') && w[0].includes('Possible sensors: all, '));
+  assert.ok(w[1].includes('the sensor "humidty"'));
+  assert.ok(w[2].includes('the room "Alice"') && w[3].includes('the room "Bob"'));
+});
+
+const screenRooms = (screen) => screen.schema.properties.rooms.properties.hiddenRooms.items.properties.room.oneOf
+  .map((o) => [o.enum[0], o.title]);
+
+test('settings screen: lists the rooms of tado, written once, private, previous versions removed', async () => {
+  const { platform, state, storage } = roomClock({ rooms: { humidity: { enabled: true }, hiddenRooms: [{ room: '1', sensor: 'all' }] } });
+  const file = path.join(storage, SCREEN_FILE);
+  const old = path.join(storage, '.homebridge-tado-x-v0.0.1.schema.json');
+  const other = path.join(storage, '.homebridge-other-v0.0.1.schema.json');
+  fs.writeFileSync(old, '{}'); fs.writeFileSync(other, '{}');
+  await platform.poll();
+  const screen = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepStrictEqual(screenRooms(screen), [['1', 'Bedroom 1'], ['2', 'Bathroom']]); // hidden rooms included
+  assert.deepStrictEqual(screen.layout, schema.layout);
+  assert.strictEqual(schema.schema.properties.rooms.properties.hiddenRooms.items.properties.room.oneOf, undefined);
+  if (process.platform !== 'win32') assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600);
+  assert.deepStrictEqual([fs.existsSync(old), fs.existsSync(other)], [false, true]);
+
+  fs.unlinkSync(file);
+  await platform.poll();
+  assert.strictEqual(fs.existsSync(file), false); // same rooms: not written again
+  platform.updateSettingsScreen([]);
+  assert.strictEqual(fs.existsSync(file), false); // empty answer from tado: ignored
+  state.rooms[1].name = 'Laundry';
+  await platform.poll();
+  assert.deepStrictEqual(screenRooms(JSON.parse(fs.readFileSync(file, 'utf8')))[1], ['2', 'Laundry']);
+  assert.ok(!state.logs.some((l) => l.msg.includes('Laundry')));
+});
+
+test('settings screen: entries already in config.json stay in the list, room names are made safe', () => {
+  const hiddenRooms = [{ room: 'bathroom', sensor: 'all' }, { room: 'Office', sensor: 'all' }, { room: '9', sensor: 'all' }, 'Text', null, {}];
+  const { platform, storage } = roomClock({ rooms: { humidity: { enabled: true }, hiddenRooms } });
+  platform.updateSettingsScreen([{ id: 1, name: 'Floor 1: {{x}} <b>' }, { id: 2, name: 'Bathroom' }, { id: 3, name: 'Kids' }, { id: 4, name: 'Kids' }, { id: 5 }]);
+  assert.deepStrictEqual(screenRooms(JSON.parse(fs.readFileSync(path.join(storage, SCREEN_FILE), 'utf8'))), [
+    ['1', 'Floor 1 - x b'], ['2', 'Bathroom'], ['3', 'Kids (3)'], ['4', 'Kids (4)'], ['5', 'Room 5'],
+    ['bathroom', 'bathroom'], ['Office', 'Office (not found in tado)'], ['9', '9 (not found in tado)'],
+  ]);
+});
+
+test('settings screen: a file that cannot be written does not stop the readings', async () => {
+  const { platform, state, storage } = roomClock();
+  fs.mkdirSync(path.join(storage, SCREEN_FILE)); // the rename over a folder fails
+  await platform.poll(); await platform.poll();
+  assert.strictEqual(platform.roomServices.size, 2);
+  assert.strictEqual(state.logs.filter((l) => l.level === 'error').length, 1);
 });
 
 test('an unusable answer for the rooms is a failed read', async () => {
@@ -984,7 +1165,7 @@ test('NODE_TLS_REJECT_UNAUTHORIZED=0: the plugin refuses to start', async () => 
 
 // ---------- N6: one home, ID only ----------
 test('empty homeId with a single home: used automatically, homeId optional, name not logged', async () => {
-  const { launch, state } = makePlatform({ platform: 'TadoX', dailyCallLimit: 1000 }, {
+  const { launch, state } = makePlatform({ ...base, homeId: undefined, dailyCallLimit: 1000 }, {
     routes: (m, url) => (url.startsWith('https://my.tado.com/api/v2/me') ? { status: 200, body: { homes: [{ id: 333, name: 'Maison Dupont' }] } } : undefined),
   });
   await launch();
@@ -1264,4 +1445,95 @@ test('E7: an Eve history error is reported again when it changes, or after an ho
   fail('bad value');
   assert.strictEqual(warnings().length, 3);
   assert.ok(warnings()[2].msg.includes('bad value (2 times since the last warning)'), warnings()[2].msg);
+});
+
+// ---------- Settings screen ----------
+
+
+test('dynamicSchemaVersion follows the version of the plugin', () => {
+  // Otherwise the settings screen of the previous version stays after an update: change both at each release
+  assert.strictEqual(schema.dynamicSchemaVersion, require('../package.json').version);
+});
+
+test('nothing is enabled by default, in the code as in the settings screen', async () => {
+  for (const [key, s] of Object.entries(SENSORS)) {
+    assert.strictEqual(s.default, schema.schema.properties[s.group].properties[s.item].properties.enabled.default, key);
+    assert.strictEqual(s.default, false, key);
+  }
+  const { state, platform } = makePlatform({ platform: 'TadoX', homeId: '1234567' });
+  await platform.start();
+  assert.strictEqual(state.registered.length, 0);
+  assert.ok(state.logs.some((l) => l.level === 'warn' && l.msg.includes('Nothing is enabled')));
+});
+
+const roomReads = (state) => state.calls.filter((c) => c.url.split('?')[0].endsWith('/rooms')).length;
+
+test('list of rooms: read once per start when nothing is enabled, without any accessory', async () => {
+  const { platform, state, storage } = makePlatform({ platform: 'TadoX', homeId: '1234567' });
+  await platform.start();
+  assert.strictEqual(roomReads(state), 1);
+  assert.strictEqual(state.calls.filter((c) => c.url.includes('hops.tado.com')).length, 1);
+  assert.strictEqual(state.registered.length, 0);
+  assert.strictEqual(screenRooms(JSON.parse(fs.readFileSync(path.join(storage, SCREEN_FILE), 'utf8'))).length, 2);
+});
+
+test('list of rooms: one read with hot water only, no extra read when an item already reads the rooms', async () => {
+  const hot = makePlatform({ ...base, dailyCallLimit: 1000 });
+  await hot.platform.start(); await hot.platform.poll(); await hot.platform.poll();
+  assert.strictEqual(roomReads(hot.state), 1);
+  assert.ok(fs.existsSync(path.join(hot.storage, SCREEN_FILE)));
+  const rooms = makePlatform({ ...base, dailyCallLimit: 1000, rooms: { humidity: { enabled: true } } });
+  await rooms.platform.start(); await rooms.platform.poll();
+  assert.strictEqual(roomReads(rooms.state), 2);
+});
+
+test('list of rooms: a failure leaves the readings alone and is tried 3 times at most', async () => {
+  const routes = (m, url) => (url.includes('/rooms') ? { status: 500, body: {} } : undefined);
+  const hot = makePlatform({ ...base, dailyCallLimit: 1000 }, { routes });
+  for (let i = 0; i < 5; i += 1) await hot.platform.poll();
+  assert.strictEqual(roomReads(hot.state), 3);
+  assert.strictEqual(hot.platform.services.dhwTemperature.value('StatusFault'), 0);
+
+  const realTimeout = global.setTimeout;
+  const later = [];
+  global.setTimeout = (fn, ms) => { if (ms >= 60000) { later.push(fn); return 0; } return realTimeout(fn, ms); };
+  try {
+    const none = makePlatform({ platform: 'TadoX', homeId: '1234567' }, { routes });
+    await none.platform.start();
+    while (later.length) await later.shift()();
+    assert.strictEqual(roomReads(none.state), 3);
+  } finally { global.setTimeout = realTimeout; }
+});
+
+test('list of rooms: not read during a restart loop when nothing is enabled', async () => {
+  let storage;
+  const reads = [];
+  for (let i = 0; i < 5; i += 1) {
+    const p = makePlatform({ platform: 'TadoX', homeId: '1234567' }, storage ? { storage, token: null } : {});
+    storage = p.storage;
+    await p.platform.start();
+    reads.push(roomReads(p.state));
+  }
+  assert.deepStrictEqual(reads, [1, 1, 1, 0, 0]);
+});
+
+test('settings screen: every option appears exactly once, and conditions follow the enabled items', () => {
+  const nodes = [];
+  const walk = (x) => { nodes.push(typeof x === 'string' ? { key: x } : x); (x.items || []).forEach(walk); };
+  schema.layout.forEach(walk);
+  const shown = nodes.filter((n) => n.key && !n.key.includes('[]')).map((n) => n.key).sort(); // "[]" = an entry of a list
+  const options = [];
+  const list = (props, prefix) => {
+    for (const [k, v] of Object.entries(props)) {
+      if (v.type === 'object') list(v.properties, `${prefix}${k}.`);
+      else options.push(prefix + k);
+    }
+  };
+  list(schema.schema.properties, '');
+  assert.deepStrictEqual(shown, options.sort());
+
+  const visible = (model) => nodes.filter((n) => n.condition && new Function('model', n.condition.functionBody)(model)).map((n) => n.key || 'heading');
+  assert.deepStrictEqual(visible({}), []);
+  assert.deepStrictEqual(visible({ hotWater: { tankFull: { enabled: true } } }), ['heading', 'hotWater.tankFull.separate']);
+  assert.deepStrictEqual(visible({ heating: { boost: { enabled: true } } }), ['heading', 'heating.boost.separate']);
 });

@@ -76,9 +76,9 @@ Then follow [First start](#first-start).
   - [General](#general)
   - [Authentication](#authentication)
   - [Polling and tado quota](#polling-and-tado-quota)
+  - [Rooms](#rooms)
   - [Hot water](#hot-water)
   - [Heating](#heating)
-  - [Rooms](#rooms)
   - [Layout in the Home app](#layout-in-the-home-app)
   - [Temperature history in the Eve app](#temperature-history-in-the-eve-app)
 - [Supported devices](#supported-devices)
@@ -95,10 +95,10 @@ More details in `docs/`: [hot water setpoint and legionella](https://github.com/
 
 ## First start
 
-**1. First configuration.** Open the plugin settings. **Leave "tado home ID" empty**, keep the default items (the hot water temperature is enabled by default) or pick the ones you want, save and restart Homebridge.
+**1. First configuration.** Open the plugin settings. **Leave "tado home ID" empty**, turn on the items you want (nothing is enabled by default): **Rooms** works with any tado X home, **Hot water** and **Heat pump heating** need a Heat Pump Optimizer X. Save and restart Homebridge. To choose from the list of your rooms, you can also save without enabling anything, approve the plugin (step 2), then come back to the settings.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/tbrichant/homebridge-tado-x/main/branding/config-screen.png" alt="Plugin settings in the Homebridge UI: tado home ID left empty, plugin name, default names, then the Hot water, Heating, Rooms, Layout and Advanced sections" width="480">
+  <img src="https://raw.githubusercontent.com/tbrichant/homebridge-tado-x/main/branding/config-screen.png" alt="Plugin settings in the Homebridge UI: tado home ID left empty, default names, then the Rooms, Hot water, Heat pump heating, Home and Eve apps and Advanced sections" width="480">
 </p>
 
 **2. Approve the plugin on tado.** Open the **Logs** page of the Homebridge UI. Between two lines of dashes you will see:
@@ -130,7 +130,14 @@ Open the link on any device (phone, computer), sign in to your tado account and 
 
 ## Config UI
 
-Everything can be set from the Homebridge UI, and this is the recommended way. The settings are grouped by use: hot water, heating, rooms, layout in the Home app and advanced. Each "can be changed from HomeKit" option sits next to the tile it unlocks.
+Everything can be set from the Homebridge UI, and this is the recommended way. The settings are grouped by use:
+
+- **Rooms**: sensors, thermostats, boost of all rooms, and rooms or sensors to hide;
+- **Hot water** and **Heat pump heating**: only with a Heat Pump Optimizer X;
+- **Home and Eve apps**: which enabled items get their own accessory, and the Eve history;
+- **Advanced**: read interval, daily call limit, log, discover mode and plugin name.
+
+Each "can be changed from HomeKit" option sits next to the tile it unlocks.
 
 ## Without the Config UI
 
@@ -187,7 +194,7 @@ On first start, the plugin writes a tado link in the Homebridge log; you approve
 
 ### Polling and tado quota
 
-tado limits the number of requests per day. Each reading takes one request for the heat pump, and one for the rooms and the home boost when they are enabled.
+tado limits the number of requests per day. Each reading takes one request for the heat pump, and one for the rooms and the home boost when they are enabled. If no enabled item needs the rooms, they are still read once at each start, to list them in the settings.
 
 | Option | Default | Notes |
 |---|---|---|
@@ -200,6 +207,49 @@ With a tado subscription, you can read every 5 minutes. Without one, keep the de
 "pollSeconds": 300,
 "dailyCallLimit": 18000
 ```
+
+### Rooms
+
+One accessory per tado room, to place in the matching HomeKit room.
+
+| Key | HomeKit type | What it shows |
+|---|---|---|
+| `rooms.temperature` | Temperature sensor | Room temperature. Already available through Matter; useful for the [Eve history](#temperature-history-in-the-eve-app) |
+| `rooms.humidity` | Humidity sensor | Room humidity (Matter does not expose it) |
+| `rooms.openWindow` | Contact sensor | Open = tado detected an open window |
+| `rooms.thermostats` | Thermostat | One tile per room: temperature, setpoint, heating, humidity. **Hidden by default** (`hidden: true`) because the valves already reach HomeKit through Matter. Changing it needs `rooms.thermostats.writable`; a change lasts until the next schedule change by default (`termination`: `NEXT_TIME_BLOCK`, `TIMER` + `timerMinutes`, or `MANUAL`). Choosing "Heat" on a room that is off turns it on at its last setpoint (20 °C if unknown); on a room already on, it changes nothing (+1 API call each time). |
+| `rooms.lowBattery` | Low battery status | Shown on the room's sensors when a valve or thermostat reports a low battery (devices read at most hourly) |
+
+All room items share one extra API call per read. Room temperatures are off by default: tado X thermostats already reach HomeKit through Matter.
+
+| Option | Default | Notes |
+|---|---|---|
+| `rooms.thermostats.writable` | `false` | Room thermostat tiles may change temperature and mode. |
+| `rooms.hiddenRooms` | `[]` | Rooms, or sensors of a room, to keep out of HomeKit, see below. |
+
+```json
+"rooms": {
+  "temperature": { "enabled": true },
+  "humidity":    { "enabled": true },
+  "openWindow":  { "enabled": true },
+  "lowBattery":  { "enabled": true },
+  "hiddenRooms": [
+    { "room": "3", "sensor": "all" },
+    { "room": "Bedroom", "sensor": "humidity" }
+  ]
+}
+```
+
+**In the settings screen.** Under **Rooms > Exceptions**, click **Add**, choose the room, then what to hide: **All** or one sensor. Add one line per sensor. Your tado rooms are listed once the plugin has read them, a few seconds after the tado authorisation, even if nothing is enabled yet; until then, and just after an update of the plugin, type the name of the room. Reload the page if the list does not appear.
+
+**In `config.json`.** `room` is a room number, or a name as in the tado app (upper or lower case does not matter). The settings screen saves the number, which is safer: a room hidden by name comes back if you rename it in tado. To find the number, open the room's accessory settings in the Home app before hiding it: serial number `ROOM-3` means `3`. A name that tado does not recognise is reported in the log as you typed it: check it before sharing your logs.
+
+`sensor` is `all`, `temperature`, `humidity`, `openWindow` or `thermostat`. The other sensors of the room stay as they are; the hidden ones lose their automations. If nothing is left to show, the room is hidden. `humidity` hides the humidity sensor, not the humidity shown inside the thermostat tile. An entry with a missing or unknown sensor is reported in the log and ignored.
+
+- Hiding a room removes its accessory from HomeKit, **with its automations, its place in the Home app and its Eve history on the Homebridge machine**. Showing it again creates a new one.
+- The list of rooms shown in the settings is kept in a hidden file of the Homebridge storage folder, `.homebridge-tado-x-v<version>.schema.json`.
+- Only this plugin's accessory is hidden: the same room added through Matter stays.
+- The room still counts in the average temperature of the heating tile, and the boost switch still boosts it.
 
 ### Hot water
 
@@ -236,7 +286,7 @@ Needs a Heat Pump Optimizer X. Items go in `hotWater`; each one takes `enabled`,
 
 ### Heating
 
-`heater`, `setpoint` and `active` need a Heat Pump Optimizer X; `boost` and `boostActive` work with any tado X home. Items go in `heating`.
+`heater`, `setpoint` and `active` need a Heat Pump Optimizer X; `boost` and `boostActive` work with any tado X home. Items go in `heating`. In the settings, `boost` and `boostActive` are in the **Rooms** section because they concern all rooms; in the Home app they stay grouped with the other heating items.
 
 | Key | HomeKit type | What it shows / does |
 |---|---|---|
@@ -257,33 +307,6 @@ Needs a Heat Pump Optimizer X. Items go in `hotWater`; each one takes `enabled`,
 }
 ```
 
-### Rooms
-
-One accessory per tado room, to place in the matching HomeKit room.
-
-| Key | HomeKit type | What it shows |
-|---|---|---|
-| `rooms.temperature` | Temperature sensor | Room temperature. Already available through Matter; useful for the [Eve history](#temperature-history-in-the-eve-app) |
-| `rooms.humidity` | Humidity sensor | Room humidity (Matter does not expose it) |
-| `rooms.openWindow` | Contact sensor | Open = tado detected an open window |
-| `rooms.thermostats` | Thermostat | One tile per room: temperature, setpoint, heating, humidity. **Hidden by default** (`hidden: true`) because the valves already reach HomeKit through Matter. Changing it needs `rooms.thermostats.writable`; a change lasts until the next schedule change by default (`termination`: `NEXT_TIME_BLOCK`, `TIMER` + `timerMinutes`, or `MANUAL`). Choosing "Heat" on a room that is off turns it on at its last setpoint (20 °C if unknown); on a room already on, it changes nothing (+1 API call each time). |
-| `rooms.lowBattery` | Low battery status | Shown on the room's sensors when a valve or thermostat reports a low battery (devices read at most hourly) |
-
-All room items share one extra API call per read. Room temperatures are off by default: tado X thermostats already reach HomeKit through Matter.
-
-| Option | Default | Notes |
-|---|---|---|
-| `rooms.thermostats.writable` | `false` | Room thermostat tiles may change temperature and mode. |
-
-```json
-"rooms": {
-  "temperature": { "enabled": true },
-  "humidity":    { "enabled": true },
-  "openWindow":  { "enabled": true },
-  "lowBattery":  { "enabled": true }
-}
-```
-
 ### Layout in the Home app
 
 Like the Daikin Cloud plugin, items are grouped:
@@ -296,7 +319,7 @@ Depending on your iOS version, the Home app shows grouped items inside the tile 
 
 ### Temperature history in the Eve app
 
-Turn on **Temperature history in the Eve app** in the **Advanced** section of the settings (`eveHistory`, off by default) to get graphs in the free [Eve](https://www.evehome.com) app. The Home app does not show them.
+Turn on **Temperature history in the Eve app** in the **Home and Eve apps** section of the settings (`eveHistory`, off by default) to get graphs in the free [Eve](https://www.evehome.com) app. The Home app does not show them.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/tbrichant/homebridge-tado-x/main/branding/eve-history.png" alt="Hot water temperature graph in the Eve app: 44.2 °C, first readings on the right" width="480"><br>
@@ -317,10 +340,10 @@ Eve does not publish this format, so an Eve update could break the graphs. The r
 
 | You have | What works |
 |---|---|
-| tado X rooms (thermostats, radiator valves) | **Rooms** items and the heating `boost` / `boostActive` |
-| A Heat Pump Optimizer X | Also all **Hot water** and **Heating** items |
+| tado X rooms (thermostats, radiator valves) | Everything in the **Rooms** section, including the boost of all rooms |
+| A Heat Pump Optimizer X | Also all **Hot water** and **Heat pump heating** items |
 
-Without a Heat Pump Optimizer X, turn off the hot water and heat pump heating items, including the hot water temperature, which is on by default. If they stay on, the plugin says so in the log, stops asking for them and keeps the room items working. Tested so far on one home with a Heat Pump Optimizer X, with Homebridge 2.5.0 and Node.js 24.22.2 running on **macOS** (plugin in a child bridge). Homes without an optimizer, Raspberry Pi / Linux and Docker installations are handled but not yet tested on a real installation.
+Without a Heat Pump Optimizer X, leave the hot water and heat pump heating items off. If they are on, the plugin says so in the log, stops asking for them and keeps the room items working. Tested so far on one home with a Heat Pump Optimizer X, with Homebridge 2.5.0 and Node.js 24.22.2 running on **macOS** (plugin in a child bridge). Homes without an optimizer, Raspberry Pi / Linux and Docker installations are handled but not yet tested on a real installation.
 
 ## Supported clients
 
