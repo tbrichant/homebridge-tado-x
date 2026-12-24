@@ -2,7 +2,7 @@
   "pluginAlias": "TadoX",
   "pluginType": "platform",
   "singular": true,
-  "dynamicSchemaVersion": "0.19.2",
+  "dynamicSchemaVersion": "0.20.0",
   "headerDisplay": "Unofficial plugin using the undocumented hops.tado.com API. Not affiliated with tado GmbH.\n\n**Read-only by default**: nothing can be changed from HomeKit until you enable a switch or a \"can be changed from HomeKit\" option.",
   "footerDisplay": "See README.md and SECURITY.md.",
   "schema": {

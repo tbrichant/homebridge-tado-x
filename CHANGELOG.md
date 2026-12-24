@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.20.0
 
 - **Changed: the hot water temperature sensor is now off by default**, as the settings screen already showed. If your `config.json` has no `hotWater.temperature.enabled` key and you use this sensor, add `"hotWater": { "temperature": { "enabled": true } }` **before updating**: otherwise the sensor is removed from HomeKit, with its automations. Homes without a Heat Pump Optimizer X are no longer asked for one by default.
 - Settings screen reorganised: Rooms first (sensors, thermostats, boost of all rooms, exceptions), then Hot water, Heat pump heating, Home and Eve apps, Advanced. Separate accessories are only offered for enabled items. The existing keys of `config.json` do not change.
