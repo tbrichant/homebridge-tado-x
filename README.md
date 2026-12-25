@@ -322,8 +322,8 @@ Depending on your iOS version, the Home app shows grouped items inside the tile 
 Turn on **Temperature history in the Eve app** in the **Home and Eve apps** section of the settings (`eveHistory`, off by default) to get graphs in the free [Eve](https://www.evehome.com) app. The Home app does not show them.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/tbrichant/homebridge-tado-x/main/branding/eve-history.png" alt="Hot water temperature graph in the Eve app: 44.2 °C, first readings on the right" width="480"><br>
-  <sub>Hot water temperature in Eve (French interface), just after turning the option on: the graph fills up from there.</sub>
+  <img src="https://raw.githubusercontent.com/tbrichant/homebridge-tado-x/main/branding/eve-history.png" alt="Temperature graph of the heating tile in the Eve app over about a day, between 19 and 22 °C" width="480"><br>
+  <sub>Temperature of the heating tile in Eve (French interface) over about a day.</sub>
 </p>
 
 - **What is recorded:** the temperature of the hot water and heating items, and for rooms what you enabled: temperature (`rooms.temperature`), humidity (`rooms.humidity`), or both plus the setpoint and heating power with the thermostat tiles.
